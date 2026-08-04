@@ -6,6 +6,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.accounts.models import User, Membership
 from apps.tenants.models import Tenant, Domain
+from apps.tenants import subdomains
 from apps.billing.models import Plan
 from apps.billing.services import start_trial
 
@@ -17,6 +18,9 @@ class TenantRegistrationSerializer(serializers.Serializer):
     (never a hardcoded label), and returns the workspace URL to redirect to."""
 
     company_name = serializers.CharField(max_length=255)
+    # The workspace's web address, chosen by the user (the register page shows
+    # a live preview + availability). Optional: falls back to the company name.
+    subdomain = serializers.CharField(max_length=40, required=False, allow_blank=True)
     plan_code = serializers.CharField(max_length=30, default="starter")
     admin_username = serializers.CharField(max_length=150)
     admin_email = serializers.EmailField()
@@ -27,6 +31,15 @@ class TenantRegistrationSerializer(serializers.Serializer):
         if User.objects.filter(username=value).exists():
             raise serializers.ValidationError("That username is already taken.")
         return value
+
+    def validate_subdomain(self, value):
+        if not value:
+            return ""
+        sub = subdomains.normalize(value)
+        available, reason = subdomains.check(sub)
+        if not available:
+            raise serializers.ValidationError(reason)
+        return sub
 
     def validate_plan_code(self, value):
         plan = Plan.objects.filter(code=value).first()
@@ -44,7 +57,10 @@ class TenantRegistrationSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         plan = Plan.objects.get(code=validated_data["plan_code"])
-        schema = self._unique_schema(validated_data["company_name"])
+        if validated_data.get("subdomain"):
+            schema = validated_data["subdomain"].replace("-", "_")
+        else:
+            schema = self._unique_schema(validated_data["company_name"])
         tenant = Tenant(
             name=validated_data["company_name"], schema_name=schema,
             contact_email=validated_data["admin_email"],

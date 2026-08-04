@@ -19,6 +19,28 @@ class RegisterTenantView(APIView):
         return Response(s.save(), status=status.HTTP_201_CREATED)
 
 
+class CheckSubdomainView(APIView):
+    """Live availability check for the register page's subdomain field —
+    lets a user see exactly what their workspace URL will be before signing up."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        from django.conf import settings
+        from apps.tenants import subdomains
+
+        raw = request.query_params.get("value", "")
+        sub = subdomains.normalize(raw)
+        if not sub:
+            return Response({"subdomain": "", "available": False, "reason": "Type a workspace name."})
+        available, reason = subdomains.check(sub)
+        return Response({
+            "subdomain": sub,
+            "available": available,
+            "reason": reason,
+            "preview_domain": f"{sub}.{settings.BASE_DOMAIN}",
+        })
+
+
 class ResolveWorkspaceView(APIView):
     """Apex sign-in, step one (public schema): verify username/password and
     return the list of workspaces this user can enter, each with a one-time
