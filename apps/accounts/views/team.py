@@ -1,0 +1,59 @@
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.core.permissions import IsTenantMember
+from apps.accounts.models import Membership
+from apps.accounts.serializers import MemberSerializer, InviteMemberSerializer
+
+
+def _is_admin(request):
+    tenant = getattr(request, "tenant", None)
+    return Membership.objects.filter(
+        user=request.user, tenant=tenant, role__in=["owner", "admin"], status="active"
+    ).exists()
+
+
+class TeamView(APIView):
+    """List workspace members; invite new ones (owner/admin only)."""
+    permission_classes = [IsAuthenticated, IsTenantMember]
+
+    def get(self, request):
+        members = Membership.objects.select_related("user").filter(tenant=request.tenant).order_by("created_at")
+        return Response(MemberSerializer(members, many=True).data)
+
+    def post(self, request):
+        if not _is_admin(request):
+            return Response({"detail": "Only owners/admins can invite members."}, status=status.HTTP_403_FORBIDDEN)
+
+        from apps.billing.services import can_add_seat
+        allowed, reason = can_add_seat(request.tenant)
+        if not allowed:
+            return Response(
+                {"detail": "This plan's team-member limit has been reached. Upgrade to add more.", "reason": reason},
+                status=status.HTTP_402_PAYMENT_REQUIRED,
+            )
+
+        s = InviteMemberSerializer(data=request.data, context={"tenant": request.tenant})
+        s.is_valid(raise_exception=True)
+        member = s.save()
+        return Response(MemberSerializer(member).data, status=status.HTTP_201_CREATED)
+
+
+class TeamMemberView(APIView):
+    """Update a member's role/status (owner/admin only)."""
+    permission_classes = [IsAuthenticated, IsTenantMember]
+
+    def patch(self, request, pk):
+        if not _is_admin(request):
+            return Response({"detail": "Only owners/admins can manage members."}, status=status.HTTP_403_FORBIDDEN)
+        m = Membership.objects.filter(pk=pk, tenant=request.tenant).select_related("user").first()
+        if not m:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        if "role" in request.data:
+            m.role = request.data["role"]
+        if request.data.get("status") in ["active", "suspended"]:
+            m.status = request.data["status"]
+        m.save()
+        return Response(MemberSerializer(m).data)

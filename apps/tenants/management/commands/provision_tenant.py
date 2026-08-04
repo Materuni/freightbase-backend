@@ -1,0 +1,30 @@
+from django.core.management.base import BaseCommand, CommandError
+from django.utils.text import slugify
+
+
+class Command(BaseCommand):
+    help = "Provision a new tenant: create the company, its schema, and a domain."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--name", required=True)
+        parser.add_argument("--schema", required=True)
+        parser.add_argument("--plan", default="starter")
+        parser.add_argument("--domain", default="")
+
+    def handle(self, *args, **options):
+        from apps.tenants.models import Tenant, Domain
+
+        schema = slugify(options["schema"]).replace("-", "_")
+        if Tenant.objects.filter(schema_name=schema).exists():
+            raise CommandError(f"Tenant with schema '{schema}' already exists.")
+
+        tenant = Tenant(name=options["name"], schema_name=schema, plan=options["plan"])
+        tenant.save()  # provisions the schema
+
+        domain = options["domain"] or f"{schema.replace(chr(95), chr(45))}.localhost"
+        Domain.objects.create(domain=domain, tenant=tenant, is_primary=True)
+
+        self.stdout.write(self.style.SUCCESS(
+            f"\nTenant '{tenant.name}' provisioned.\n"
+            f"Schema: {tenant.schema_name}\nDomain: {domain}\nId: {tenant.id}\n"
+        ))

@@ -1,0 +1,8 @@
+from django.urls import path
+from apps.accounts.views.auth import RegisterTenantView, ResolveWorkspaceView
+
+app_name = "accounts_public"
+urlpatterns = [
+    path("register/", RegisterTenantView.as_view(), name="register_tenant"),
+    path("resolve/", ResolveWorkspaceView.as_view(), name="resolve_workspace"),
+]
