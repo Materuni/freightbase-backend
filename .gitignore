@@ -8,3 +8,4 @@ venv/
 /media/
 .pytest_cache/
 .DS_Store
+.env.production

@@ -42,7 +42,9 @@ services:
         condition: service_started
 
   frontend:
-    build: ../freightbase-frontend
+    build:
+      context: ../freightbase-frontend
+      dockerfile: Dockerfile.dev
     container_name: freightbase-frontend
     restart: unless-stopped
     environment:

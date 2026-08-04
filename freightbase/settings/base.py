@@ -148,4 +148,8 @@ USE_TZ = True
 
 CORS_ALLOWED_ORIGINS = [o.strip() for o in config("CORS_ALLOWED_ORIGINS", default="").split(",") if o.strip()]
 CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://[a-z0-9_-]+\\.localhost:\\d+$"]
+# Tenant frontends live on dynamic subdomains, so a per-origin whitelist can't
+# work — regexes cover <tenant>.<domain>. Extra prod regexes come from the env
+# (comma-separated) so new frontend domains never need a code change.
+CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://[a-z0-9-]+\.localhost:\d+$"]
+CORS_ALLOWED_ORIGIN_REGEXES += [r.strip() for r in config("CORS_ORIGIN_REGEXES", default="").split(",") if r.strip()]

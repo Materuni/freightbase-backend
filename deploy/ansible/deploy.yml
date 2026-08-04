@@ -1,0 +1,112 @@
+---
+# Deploys freightbase-backend to the shared droplet.
+#
+# The droplet's Traefik proxy and "proxy" docker network are managed by
+# chatbot_platform's playbook. Freightbase is multi-tenant by SUBDOMAIN, so its
+# Traefik router matches both the apex API host and every tenant host
+# (<tenant>.<api domain>) and asks for a wildcard certificate via the
+# "cloudflare" DNS-01 certresolver (needs CF_DNS_API_TOKEN in /opt/traefik/.env).
+#
+# This playbook also provisions the app's dedicated PostgreSQL as its own
+# compose project in /opt/freightbase-db, so app redeploys never touch the DB.
+# It's reachable on the proxy network as host 'freightbase-db'.
+#
+# Required extra vars (from the GitHub Actions deploy job):
+#   image, ghcr_user, ghcr_token, env_file_path, domain
+
+- name: Deploy freightbase-backend
+  hosts: production
+  vars:
+    app_dir: /opt/freightbase-backend
+    db_dir: /opt/freightbase-db
+    app_domain: "{{ domain | default('api.shehena.kezmak.co.tz') }}"
+    env_lines: "{{ lookup('file', env_file_path).splitlines() }}"
+    db_name: "{{ (env_lines | select('match', '^DB_NAME=') | first | default('DB_NAME=freightbase')).split('=', 1) | last }}"
+    db_user: "{{ (env_lines | select('match', '^DB_USER=') | first | default('DB_USER=freightbase')).split('=', 1) | last }}"
+    db_password: "{{ (env_lines | select('match', '^DB_PASSWORD=') | first).split('=', 1) | last }}"
+
+  tasks:
+    - name: Ensure shared proxy network exists
+      ansible.builtin.shell: >
+        docker network inspect proxy >/dev/null 2>&1
+        || docker network create proxy
+      register: proxy_net
+      changed_when: "'proxy' not in proxy_net.stdout"
+
+    # ── Dedicated PostgreSQL (own compose project; survives app redeploys) ──
+    - name: Ensure database directory exists
+      ansible.builtin.file:
+        path: "{{ db_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Render database compose file
+      ansible.builtin.template:
+        src: templates/db-compose.yml.j2
+        dest: "{{ db_dir }}/docker-compose.yml"
+        mode: "0600"
+
+    - name: Start database
+      ansible.builtin.command:
+        cmd: docker compose up -d
+        chdir: "{{ db_dir }}"
+      register: db_up
+      changed_when: "'Started' in db_up.stderr or 'Created' in db_up.stderr"
+
+    # ── Application ──
+    - name: Ensure app directory exists
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Write environment file
+      ansible.builtin.copy:
+        content: |
+          {{ lookup('file', env_file_path) }}
+          IMAGE={{ image }}
+        dest: "{{ app_dir }}/.env"
+        mode: "0600"
+
+    - name: Render docker-compose file
+      ansible.builtin.template:
+        src: templates/docker-compose.prod.yml.j2
+        dest: "{{ app_dir }}/docker-compose.yml"
+        mode: "0644"
+
+    - name: Log in to GitHub Container Registry
+      ansible.builtin.command:
+        cmd: docker login ghcr.io -u {{ ghcr_user }} --password-stdin
+        stdin: "{{ ghcr_token }}"
+      changed_when: false
+
+    - name: Pull the new image
+      ansible.builtin.command:
+        cmd: docker compose pull
+        chdir: "{{ app_dir }}"
+      changed_when: true
+
+    - name: Start / restart services
+      ansible.builtin.command:
+        cmd: docker compose up -d --remove-orphans
+        chdir: "{{ app_dir }}"
+      changed_when: true
+
+    # Boot runs migrate_schemas (shared + tenant), init_public_tenant and
+    # seed_plans before gunicorn answers, so first boot can take a while.
+    # The Host header maps the request to the public schema's apex domain.
+    - name: Wait for backend to answer
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8003/health/
+        headers:
+          Host: "{{ app_domain }}"
+        status_code: [200]
+      register: health
+      retries: 40
+      delay: 5
+      until: health is succeeded
+
+    - name: Prune old images
+      ansible.builtin.command:
+        cmd: docker image prune -f
+      changed_when: false

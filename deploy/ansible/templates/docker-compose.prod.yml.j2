@@ -1,0 +1,47 @@
+# Rendered by Ansible — do not edit on the server, changes will be overwritten.
+services:
+  web:
+    image: ${IMAGE}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - RUN_MIGRATIONS=true
+    # Loopback only (8003 — 3000/8000/8001/3002/8002 taken by other apps) —
+    # public traffic comes through Traefik on the proxy network.
+    ports:
+      - "127.0.0.1:8003:8000"
+    volumes:
+      - media_data:/app/media
+    networks:
+      - default
+      - proxy
+    labels:
+      - traefik.enable=true
+      # Multi-tenant: one router answers the apex API host AND every tenant
+      # subdomain. TLS is a wildcard cert via DNS-01 (resolver "cloudflare",
+      # configured in /opt/traefik) because HTTP-01 can't issue wildcards.
+      - traefik.http.routers.freightbase-api.rule=Host(`{{ app_domain }}`) || HostRegexp(`^[a-z0-9-]+\.{{ app_domain | replace('.', '\\.') }}$`)
+      # Higher than the frontend router: its wildcard (*.shehena...) would also
+      # match api.shehena..., so the API must win explicitly, not by rule length.
+      - traefik.http.routers.freightbase-api.priority=20
+      - traefik.http.routers.freightbase-api.entrypoints=websecure
+      - traefik.http.routers.freightbase-api.tls.certresolver=cloudflare
+      - traefik.http.routers.freightbase-api.tls.domains[0].main={{ app_domain }}
+      - traefik.http.routers.freightbase-api.tls.domains[0].sans=*.{{ app_domain }}
+      - traefik.http.services.freightbase-api.loadbalancer.server.port=8000
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks:
+      - default
+
+networks:
+  default:
+  proxy:
+    external: true
+
+volumes:
+  media_data:
