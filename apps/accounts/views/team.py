@@ -51,9 +51,37 @@ class TeamMemberView(APIView):
         m = Membership.objects.filter(pk=pk, tenant=request.tenant).select_related("user").first()
         if not m:
             return Response(status=status.HTTP_404_NOT_FOUND)
-        if "role" in request.data:
-            m.role = request.data["role"]
-        if request.data.get("status") in ["active", "suspended"]:
-            m.status = request.data["status"]
+
+        new_status = request.data.get("status")
+        if new_status == "suspended":
+            if m.user_id == request.user.id:
+                return Response(
+                    {"detail": "You can't suspend your own account."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            other_active_owners = Membership.objects.filter(
+                tenant=request.tenant, role="owner", status="active"
+            ).exclude(pk=m.pk)
+            if m.role == "owner" and not other_active_owners.exists():
+                return Response(
+                    {"detail": "This workspace needs at least one active owner — promote someone else first."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        new_role = request.data.get("role")
+        if new_role and new_role != "owner" and m.role == "owner" and m.status == "active":
+            other_active_owners = Membership.objects.filter(
+                tenant=request.tenant, role="owner", status="active"
+            ).exclude(pk=m.pk)
+            if not other_active_owners.exists():
+                return Response(
+                    {"detail": "This workspace needs at least one active owner — promote someone else first."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        if new_role:
+            m.role = new_role
+        if new_status in ["active", "suspended"]:
+            m.status = new_status
         m.save()
         return Response(MemberSerializer(m).data)
