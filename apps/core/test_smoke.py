@@ -7,6 +7,18 @@ from django.urls import reverse
 from django.utils import timezone
 
 
+def test_django_admin_is_reachable_on_both_urlconfs():
+    """Regression: admin/ was only ever mounted on urls_public.py. Since
+    Django admin operates on whatever schema TenantMainMiddleware has
+    switched to, and the apex always resolves to 'public', every tenant-app
+    model (bond, cash, letters, documents, notifications, operations,
+    directory, fleet, finance, fuel — all correctly registered in their own
+    admin.py) was structurally unreachable: there was no tenant-schema URL
+    that ever served the admin at all."""
+    assert reverse("admin:index", urlconf="freightbase.urls_public") == "/admin/"
+    assert reverse("admin:index", urlconf="freightbase.urls") == "/admin/"
+
+
 def test_public_and_tenant_urlconfs_wired():
     assert reverse("accounts_public:register_tenant", urlconf="freightbase.urls_public").endswith("/register/")
     assert reverse("accounts_public:resolve_workspace", urlconf="freightbase.urls_public").endswith("/resolve/")

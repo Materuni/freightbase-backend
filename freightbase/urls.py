@@ -1,3 +1,4 @@
+from django.contrib import admin
 from django.urls import path, include
 from django.http import JsonResponse
 
@@ -9,6 +10,13 @@ def health(_r):
 
 urlpatterns = [
     path("health/", health),
+    # Django admin operates on whatever schema TenantMainMiddleware has
+    # switched to — mounted here too (not just on the apex urlconf) so a
+    # platform admin can browse a specific tenant's own data (clients,
+    # trips, bond files, ...) by visiting that tenant's subdomain. Gated by
+    # the same is_staff/is_superuser check as the apex admin; ordinary
+    # tenant members can't log in here since those flags aren't set for them.
+    path("admin/", admin.site.urls),
     path("api/v1/auth/", include("apps.accounts.urls")),
     path("api/v1/", include("apps.directory.urls")),
     path("api/v1/", include("apps.fleet.urls")),
