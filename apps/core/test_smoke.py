@@ -18,6 +18,26 @@ def test_public_and_tenant_urlconfs_wired():
     assert reverse("bond:chassis_unit-release", urlconf="freightbase.urls", args=["x"]).endswith("/release/")
     assert reverse("cash:cash_request-list", urlconf="freightbase.urls").endswith("/cash-requests/")
     assert reverse("cash:cash_request-approve", urlconf="freightbase.urls", args=["x"]).endswith("/approve/")
+    assert reverse("documents:document-list", urlconf="freightbase.urls").endswith("/documents/")
+    assert reverse("documents:document-download", urlconf="freightbase.urls", args=["x"]).endswith("/download/")
+
+
+@pytest.mark.django_db
+def test_document_serializer_has_no_redundant_source():
+    """Regression: DocumentSerializer previously crashed every request with
+    AssertionError('redundant source=...') from a field whose source matched
+    its own name — DRF only catches this at serialization time, not import
+    time, so it needs a real request/response round trip to catch."""
+    from django.contrib.contenttypes.models import ContentType
+    from rest_framework.test import APIRequestFactory
+    from apps.documents.serializers import DocumentSerializer
+    from apps.documents.models import Document
+
+    doc = Document(content_type=ContentType.objects.get_for_model(Document), object_id="x", original_filename="f.txt")
+    factory = APIRequestFactory()
+    request = factory.get("/api/v1/documents/")
+    serializer = DocumentSerializer(doc, context={"request": request})
+    serializer.data  # must not raise
 
 
 def test_login_handoff_expiry_window():
