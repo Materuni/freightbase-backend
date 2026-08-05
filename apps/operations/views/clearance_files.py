@@ -1,5 +1,7 @@
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from apps.core.mixins import TenantScopedMixin
@@ -11,7 +13,9 @@ from apps.operations.serializers import ClearanceFileSerializer
 class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = ClearanceFileSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
+    filter_backends = [DjangoFilterBackend, SearchFilter]
     filterset_fields = ['file_type', 'file_status', 'priority', 'client', 'workflow_type']
+    search_fields = ["file_number", "bl_number", "origin", "destination"]
 
     def get_queryset(self):
         return ClearanceFile.internal.select_related("client", "workflow_type", "current_stage", "assigned_to")

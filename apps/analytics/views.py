@@ -106,6 +106,8 @@ class AnalyticsView(APIView):
             "cash_approval_status": _breakdown(cash_requests, "approval_status"),
             "deposit_status": _breakdown(deposits, "deposit_status"),
             "letter_status": _breakdown(letters, "approval_status"),
+            "client_service_type": _breakdown(Client.objects.all(), "service_type"),
+            "fuel_order_status": _breakdown(fuel, "order_status"),
             "monthly_revenue": monthly_revenue,
             "monthly_trips": monthly_trips,
             "top_clients": top_clients,

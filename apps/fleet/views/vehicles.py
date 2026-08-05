@@ -1,4 +1,6 @@
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
+from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
@@ -9,7 +11,9 @@ from apps.fleet.serializers import VehicleSerializer
 class VehicleViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = VehicleSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
+    filter_backends = [DjangoFilterBackend, SearchFilter]
     filterset_fields = ['vehicle_type', 'operational_status']
+    search_fields = ["name", "plate_number", "manufacturer", "model"]
 
     def get_queryset(self):
         return Vehicle.internal.all()

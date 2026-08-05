@@ -1,8 +1,10 @@
 from datetime import date
 from decimal import Decimal
 from django.db.models import Sum, Count, Q
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -15,7 +17,9 @@ from apps.finance.serializers import InvoiceSerializer
 class InvoiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = InvoiceSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
+    filter_backends = [DjangoFilterBackend, SearchFilter]
     filterset_fields = ["invoice_status", "invoice_type", "client"]
+    search_fields = ["invoice_number"]
 
     def get_queryset(self):
         return Invoice.internal.all()

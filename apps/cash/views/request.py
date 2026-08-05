@@ -1,7 +1,9 @@
 from decimal import Decimal, InvalidOperation
 
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from apps.core.mixins import TenantScopedMixin
@@ -20,7 +22,9 @@ def _is_admin(request):
 class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = CashRequestSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
+    filter_backends = [DjangoFilterBackend, SearchFilter]
     filterset_fields = ["approval_status", "payment_status", "category", "trip", "clearance_file"]
+    search_fields = ["request_number", "description"]
 
     def get_queryset(self):
         return CashRequest.internal.select_related("category", "service_provider", "requested_by")

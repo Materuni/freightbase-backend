@@ -3,7 +3,9 @@ from apps.finance.models import Invoice
 
 
 class InvoiceSerializer(serializers.ModelSerializer):
+    client_name = serializers.CharField(source="client.name", read_only=True, default=None)
+
     class Meta:
         model = Invoice
-        fields = ["id", "invoice_number", "client", "invoice_type", "clearance_file", "trip", "invoice_status", "invoice_date", "due_date", "currency", "subtotal", "tax_amount", "total_amount", "paid_amount", "outstanding_amount", "status", "created_at", "updated_at"]
+        fields = ["id", "invoice_number", "client", "client_name", "invoice_type", "clearance_file", "trip", "invoice_status", "invoice_date", "due_date", "currency", "subtotal", "tax_amount", "total_amount", "paid_amount", "outstanding_amount", "status", "created_at", "updated_at"]
         read_only_fields = ["id", "status", "created_at", "updated_at", "outstanding_amount"]
