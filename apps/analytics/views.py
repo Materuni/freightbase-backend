@@ -1,6 +1,8 @@
 from datetime import date, timedelta
 from django.db.models import Count, Sum
 from django.db.models.functions import TruncMonth
+from rest_framework import viewsets
+from rest_framework.decorators import action
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -11,6 +13,10 @@ from apps.fleet.models import Vehicle
 from apps.operations.models import ClearanceFile, Trip
 from apps.finance.models import Invoice
 from apps.fuel.models import FuelOrder
+from apps.analytics.models import ReportJob
+from apps.analytics.registry import REPORT_TYPES
+from apps.analytics.serializers import ReportJobSerializer
+from apps.analytics.services import run_report
 
 
 def _breakdown(qs, field):
@@ -80,3 +86,36 @@ class AnalyticsView(APIView):
             "top_clients": top_clients,
             "recent_invoices": recent_invoices,
         })
+
+
+class ReportTypesView(APIView):
+    """What the 'New report' picker in the UI lists — static, but served
+    from the same registry the generator reads, so they can never drift."""
+    permission_classes = [IsAuthenticated, IsTenantMember]
+
+    def get(self, request):
+        return Response([{"id": rid, "name": name} for rid, (name, _builder) in REPORT_TYPES.items()])
+
+
+class ReportJobViewSet(viewsets.ModelViewSet):
+    """Shared-schema model (like billing.Subscription) — every queryset is
+    explicitly scoped to request.tenant since there's no schema boundary
+    doing it automatically here."""
+    serializer_class = ReportJobSerializer
+    permission_classes = [IsAuthenticated, IsTenantMember]
+    http_method_names = ["get", "post", "head", "options"]  # no edit/delete — a job is a record, not a resource
+
+    def get_queryset(self):
+        return ReportJob.objects.filter(tenant=self.request.tenant).select_related("requested_by")
+
+    def perform_create(self, serializer):
+        job = serializer.save(tenant=self.request.tenant, requested_by=self.request.user)
+        run_report(job)
+
+    @action(detail=True, methods=["get"])
+    def download(self, request, pk=None):
+        from django.http import FileResponse
+        job = self.get_object()
+        if not job.file:
+            return Response({"detail": "This report has no file yet."}, status=404)
+        return FileResponse(job.file.open("rb"), as_attachment=True, filename=job.file.name.rsplit("/", 1)[-1])

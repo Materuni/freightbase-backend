@@ -24,6 +24,20 @@ def test_public_and_tenant_urlconfs_wired():
     assert reverse("operations:clearance_file-advance", urlconf="freightbase.urls", args=["x"]).endswith("/advance/")
     assert reverse("letters:letter-list", urlconf="freightbase.urls").endswith("/letters/")
     assert reverse("letters:letter-approve", urlconf="freightbase.urls", args=["x"]).endswith("/approve/")
+    assert reverse("analytics:report_types", urlconf="freightbase.urls").endswith("/report-types/")
+    assert reverse("analytics:report_job-list", urlconf="freightbase.urls").endswith("/reports/")
+
+
+def test_report_registry_builders_are_all_callable():
+    """Every registered report type must resolve to a real (headers, rows)
+    builder — a typo'd registry entry would only surface when someone
+    actually requests that report."""
+    from apps.analytics.registry import REPORT_TYPES
+
+    assert len(REPORT_TYPES) > 0
+    for report_id, (name, builder) in REPORT_TYPES.items():
+        assert callable(builder), f"{report_id} builder is not callable"
+        assert isinstance(name, str) and name
 
 
 def test_letter_date_default_is_a_date_not_a_datetime():
