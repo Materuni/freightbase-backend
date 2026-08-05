@@ -61,4 +61,10 @@ class InviteMemberSerializer(serializers.Serializer):
                 user.set_password(data["password"])
                 user.save()
             m = Membership.objects.create(user=user, tenant=tenant, role=data["role"], status="active")
+
+        from apps.notifications.services import notify
+        notify(
+            user, f"You've been added to {tenant.name}",
+            f"You're now a {data['role']} on this workspace.", level="success", link="/team",
+        )
         return m
