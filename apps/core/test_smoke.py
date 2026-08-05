@@ -30,14 +30,37 @@ def test_public_and_tenant_urlconfs_wired():
 
 def test_report_registry_builders_are_all_callable():
     """Every registered report type must resolve to a real (headers, rows)
-    builder — a typo'd registry entry would only surface when someone
-    actually requests that report."""
+    builder that accepts a filters dict — a typo'd registry entry would only
+    surface when someone actually requests that report."""
     from apps.analytics.registry import REPORT_TYPES
 
     assert len(REPORT_TYPES) > 0
-    for report_id, (name, builder) in REPORT_TYPES.items():
+    for report_id, (name, builder, meta) in REPORT_TYPES.items():
         assert callable(builder), f"{report_id} builder is not callable"
         assert isinstance(name, str) and name
+        assert isinstance(meta, dict)
+
+
+@pytest.mark.django_db
+def test_report_filter_helper_actually_filters():
+    """Regression: filters_json was stored on ReportJob but every builder
+    ignored it — a date/status filter in the request had zero effect on the
+    generated CSV. Verified against a real (shared-schema) queryset, since
+    the report builders themselves need a tenant schema the test suite
+    doesn't set up."""
+    from apps.analytics.registry import _apply
+    from apps.billing.models import Plan
+    from django.core.management import call_command
+
+    call_command("seed_plans")
+    total = Plan.objects.count()
+    assert total > 0
+
+    matching_none = _apply(Plan.objects.all(), {"status": "__no_such_status__"}, status_field="status")
+    assert matching_none.count() == 0
+
+    unfiltered = _apply(Plan.objects.all(), {}, status_field="status")
+    assert unfiltered.count() == total
 
 
 def test_letter_date_default_is_a_date_not_a_datetime():

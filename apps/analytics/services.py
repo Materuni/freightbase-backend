@@ -19,9 +19,9 @@ def run_report(job: ReportJob) -> ReportJob:
         job.save(update_fields=["status", "error_message", "completed_at", "updated_at"])
         return job
 
-    _, builder = entry
+    _, builder, _meta = entry
     try:
-        headers, rows = builder()
+        headers, rows = builder(job.filters_json or {})
     except Exception as exc:  # noqa: BLE001 — surfaced to the requester, not swallowed
         job.status = "failed"
         job.error_message = str(exc)

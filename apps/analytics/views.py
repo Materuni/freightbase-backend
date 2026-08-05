@@ -13,6 +13,9 @@ from apps.fleet.models import Vehicle
 from apps.operations.models import ClearanceFile, Trip
 from apps.finance.models import Invoice
 from apps.fuel.models import FuelOrder
+from apps.bond.models import InBondFile
+from apps.cash.models import CashRequest, ContainerDeposit
+from apps.letters.models import Letter
 from apps.analytics.models import ReportJob
 from apps.analytics.registry import REPORT_TYPES
 from apps.analytics.serializers import ReportJobSerializer
@@ -61,6 +64,13 @@ class AnalyticsView(APIView):
             "invoice_date": i.invoice_date.isoformat() if i.invoice_date else None,
         } for i in recent.select_related("client")]
 
+        bond_files = InBondFile.objects.all()
+        chassis_totals = bond_files.aggregate(
+            units=Sum("number_of_units"), released=Sum("released_count"), exited=Sum("exited_count"))
+        cash_requests = CashRequest.objects.all()
+        deposits = ContainerDeposit.objects.all()
+        letters = Letter.objects.all()
+
         return Response({
             "kpis": {
                 "clients": Client.objects.count(),
@@ -76,11 +86,26 @@ class AnalyticsView(APIView):
                 "fuel_liters": _f(fuel.aggregate(s=Sum("liters_issued"))["s"]),
                 "fuel_cost": _f(fuel.aggregate(s=Sum("total_cost"))["s"]),
                 "fleet_available": Vehicle.objects.filter(operational_status="available").count(),
+                "bond_files": bond_files.count(),
+                "bond_files_open": bond_files.filter(close_status="pending").count(),
+                "chassis_units": chassis_totals["units"] or 0,
+                "chassis_released": chassis_totals["released"] or 0,
+                "chassis_exited": chassis_totals["exited"] or 0,
+                "cash_requests_pending": cash_requests.filter(approval_status="pending").count(),
+                "cash_amount_approved": _f(cash_requests.aggregate(s=Sum("amount_approved"))["s"]),
+                "cash_amount_paid": _f(cash_requests.aggregate(s=Sum("amount_paid"))["s"]),
+                "container_deposits_held": _f(deposits.exclude(deposit_status="refunded").aggregate(s=Sum("amount"))["s"]),
+                "letters_pending": letters.filter(approval_status="pending").count(),
+                "letters_sent": letters.filter(approval_status="sent").count(),
             },
             "trip_status": _breakdown(trips, "trip_status"),
             "clearance_status": _breakdown(ClearanceFile.objects.all(), "file_status"),
             "invoice_status": _breakdown(invoices, "invoice_status"),
             "fleet_status": _breakdown(Vehicle.objects.all(), "operational_status"),
+            "bond_close_status": _breakdown(bond_files, "close_status"),
+            "cash_approval_status": _breakdown(cash_requests, "approval_status"),
+            "deposit_status": _breakdown(deposits, "deposit_status"),
+            "letter_status": _breakdown(letters, "approval_status"),
             "monthly_revenue": monthly_revenue,
             "monthly_trips": monthly_trips,
             "top_clients": top_clients,
@@ -94,7 +119,10 @@ class ReportTypesView(APIView):
     permission_classes = [IsAuthenticated, IsTenantMember]
 
     def get(self, request):
-        return Response([{"id": rid, "name": name} for rid, (name, _builder) in REPORT_TYPES.items()])
+        return Response([
+            {"id": rid, "name": name, **meta}
+            for rid, (name, _builder, meta) in REPORT_TYPES.items()
+        ])
 
 
 class ReportJobViewSet(viewsets.ModelViewSet):
