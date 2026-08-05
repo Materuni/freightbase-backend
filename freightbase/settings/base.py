@@ -49,6 +49,7 @@ TENANT_APPS = [
     "apps.bond",
     "apps.cash",
     "apps.documents",
+    "apps.letters",
 ]
 
 INSTALLED_APPS = list(SHARED_APPS) + [a for a in TENANT_APPS if a not in SHARED_APPS]

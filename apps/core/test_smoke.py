@@ -22,6 +22,20 @@ def test_public_and_tenant_urlconfs_wired():
     assert reverse("documents:document-download", urlconf="freightbase.urls", args=["x"]).endswith("/download/")
     assert reverse("operations:clearance_file-start-workflow", urlconf="freightbase.urls", args=["x"]).endswith("/start_workflow/")
     assert reverse("operations:clearance_file-advance", urlconf="freightbase.urls", args=["x"]).endswith("/advance/")
+    assert reverse("letters:letter-list", urlconf="freightbase.urls").endswith("/letters/")
+    assert reverse("letters:letter-approve", urlconf="freightbase.urls", args=["x"]).endswith("/approve/")
+
+
+def test_letter_date_default_is_a_date_not_a_datetime():
+    """Regression: letter_date is a DateField but once had default=timezone.now
+    (returns a datetime) — DRF's DateField.to_representation asserts the type
+    and crashes on every create response. isinstance check catches what
+    `manage.py check` doesn't: a callable-default type mismatch."""
+    import datetime
+    from apps.letters.models import Letter
+
+    default_value = Letter._meta.get_field("letter_date").default()
+    assert type(default_value) is datetime.date
 
 
 @pytest.mark.django_db

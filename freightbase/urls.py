@@ -20,6 +20,7 @@ urlpatterns = [
     path("api/v1/", include("apps.bond.urls")),
     path("api/v1/", include("apps.cash.urls")),
     path("api/v1/", include("apps.documents.urls")),
+    path("api/v1/", include("apps.letters.urls")),
     path("api/v1/", include("apps.billing.urls_public")),  # GET /plans/ — also readable from a tenant subdomain
     path("api/v1/billing/", include("apps.billing.urls")),
 ]
