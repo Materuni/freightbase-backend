@@ -16,6 +16,8 @@ def test_public_and_tenant_urlconfs_wired():
     assert reverse("notifications:read_all", urlconf="freightbase.urls").endswith("/read-all/")
     assert reverse("bond:inbond_file-list", urlconf="freightbase.urls").endswith("/in-bond-files/")
     assert reverse("bond:chassis_unit-release", urlconf="freightbase.urls", args=["x"]).endswith("/release/")
+    assert reverse("cash:cash_request-list", urlconf="freightbase.urls").endswith("/cash-requests/")
+    assert reverse("cash:cash_request-approve", urlconf="freightbase.urls", args=["x"]).endswith("/approve/")
 
 
 def test_login_handoff_expiry_window():

@@ -1,0 +1,22 @@
+from rest_framework import serializers
+from apps.cash.models import CashRequest
+
+
+class CashRequestSerializer(serializers.ModelSerializer):
+    requested_by_username = serializers.CharField(source="requested_by.username", read_only=True)
+    category_name = serializers.CharField(source="category.name", read_only=True)
+
+    class Meta:
+        model = CashRequest
+        fields = ["id", "request_number", "description", "category", "category_name", "service_provider",
+                  "trip", "clearance_file", "currency", "amount_requested", "amount_approved", "amount_paid",
+                  "urgency", "preferred_payment_method", "payment_status", "requested_by", "requested_by_username",
+                  "approval_status", "approved_by", "approved_at", "approval_notes", "status",
+                  "created_at", "updated_at"]
+        read_only_fields = ["id", "request_number", "amount_approved", "amount_paid", "payment_status",
+                             "requested_by", "approval_status", "approved_by", "approved_at",
+                             "approval_notes", "status", "created_at", "updated_at"]
+
+    def create(self, validated_data):
+        validated_data["requested_by"] = self.context["request"].user
+        return super().create(validated_data)
