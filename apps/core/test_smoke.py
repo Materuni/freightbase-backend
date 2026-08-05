@@ -20,6 +20,8 @@ def test_public_and_tenant_urlconfs_wired():
     assert reverse("cash:cash_request-approve", urlconf="freightbase.urls", args=["x"]).endswith("/approve/")
     assert reverse("documents:document-list", urlconf="freightbase.urls").endswith("/documents/")
     assert reverse("documents:document-download", urlconf="freightbase.urls", args=["x"]).endswith("/download/")
+    assert reverse("operations:clearance_file-start-workflow", urlconf="freightbase.urls", args=["x"]).endswith("/start_workflow/")
+    assert reverse("operations:clearance_file-advance", urlconf="freightbase.urls", args=["x"]).endswith("/advance/")
 
 
 @pytest.mark.django_db
