@@ -16,10 +16,11 @@ class CashRequestSerializer(serializers.ModelSerializer):
                   "currency", "amount_requested", "amount_approved", "amount_paid", "transaction_charges",
                   "urgency", "preferred_payment_method", "payment_status", "requested_by", "requested_by_username",
                   "approval_status", "approved_by", "approved_at", "approval_notes", "required_approval_levels",
-                  "approvals", "status", "branch", "created_at", "updated_at"]
+                  "approvals", "status", "branch", "bulk_payment_batch", "created_at", "updated_at"]
         read_only_fields = ["id", "request_number", "amount_approved", "amount_paid", "payment_status",
                              "transaction_charges", "requested_by", "approval_status", "approved_by", "approved_at",
-                             "approval_notes", "required_approval_levels", "status", "branch", "created_at", "updated_at"]
+                             "approval_notes", "required_approval_levels", "status", "branch", "bulk_payment_batch",
+                             "created_at", "updated_at"]
 
     def create(self, validated_data):
         validated_data["requested_by"] = self.context["request"].user

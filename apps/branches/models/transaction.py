@@ -25,6 +25,9 @@ class BranchTransaction(TimeStampedModel):
     happened via that module's own approval chain before payment is ever
     attempted, so there's no second Pending state to model here — the branch
     debit itself is the final, atomic act, not a request for one.
+
+    `reversal` (added for Module 8 Phase B's payment cancellation) undoes an
+    earlier `expense` row — also created Active/Approved, same reasoning.
     """
 
     TRANSACTION_TYPES = [
@@ -33,6 +36,7 @@ class BranchTransaction(TimeStampedModel):
         ("transfer_in", "Transfer In"),
         ("expense", "Expense"),
         ("external_payment", "External Payment"),
+        ("reversal", "Reversal"),
     ]
     CURRENCY_CHOICES = [
         ("TZS", "Tanzanian Shilling"),
@@ -68,6 +72,15 @@ class BranchTransaction(TimeStampedModel):
     balance_after = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
 
     description = models.TextField(blank=True)
+
+    # True for a 'reversal' row that undoes an earlier expense/external_payment
+    # (Phase B, Module 8's cancel_payment()).
+    is_reversal = models.BooleanField(default=False)
+    # Set on the ORIGINAL row once it's been reversed, so a second cancel
+    # attempt can be rejected outright instead of double-crediting the branch.
+    reversed_by = models.OneToOneField(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="reverses",
+    )
 
     # Generic link back to whatever initiated an expense/external_payment
     # (a CashRequest today; a salary/loan disbursement once Module 5 needs

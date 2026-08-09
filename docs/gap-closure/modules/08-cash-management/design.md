@@ -8,12 +8,13 @@
 | GET/PATCH | `/api/v1/cash-requests/<id>/` | `IsAuthenticated, IsTenantMember` | Detail / update |
 | POST | `/api/v1/cash-requests/<id>/approve/` | Level-aware — see state machine below | Act on the request's current approval level |
 | POST | `/api/v1/cash-requests/<id>/reject/` | Level-aware | Reject at current level, halts the chain |
-| POST | `/api/v1/cash-requests/<id>/pay/` | `payment_processor_role`-gated (e.g. MD) | Validate branch balance, debit, mark paid |
-| POST | `/api/v1/cash-requests/<id>/cancel/` | `IsAuthenticated, IsTenantMember` (owner or admin) | Cancel a request not yet paid |
+| POST | `/api/v1/cash-requests/<id>/pay/` | `can_process_payment` (Finance archetype any method; Owner bank-preferred only) | Validate branch balance, debit, mark paid |
+| GET | `/api/v1/cash-requests/<id>/validate-payment/` | `IsAuthenticated, IsTenantMember` | Advisory pre-check (no mutation) — would a payment with these params succeed right now |
+| POST | `/api/v1/cash-requests/<id>/cancel/` | `can_process_payment` (**corrected 2026-08-09** — this doc previously said "cancel a request not yet paid," owner/admin-gated; the real Thosmamis endpoint it's ported from does the opposite: it reverses an *already-paid* request, gated the same as paying — see `memory.md`) | Reverse this request's payment, crediting the branch back |
 | GET | `/api/v1/cash-requests/by-approver/` | `IsAuthenticated` | Current user's pending approval queue |
-| GET | `/api/v1/cash-requests/stats/` | `IsAuthenticated, IsTenantMember` | Aggregate stats by status/type/user |
-| POST | `/api/v1/cash-requests/bulk-pay/` | `payment_processor_role`-gated | Pay multiple approved requests in one transaction |
-| POST | `/api/v1/cash-requests/bulk-pay/<batch_id>/cancel/` | `payment_processor_role`-gated | Reverse a bulk payment batch |
+| GET | `/api/v1/cash-requests/stats/` | `IsAuthenticated, IsTenantMember` | Aggregate stats — adapted to Freightbase's four classification flags, not Thosmamis's single `request_type` field (see `memory.md`) |
+| POST | `/api/v1/cash-requests/bulk-pay/` | `can_process_payment` | Pay multiple approved requests from one branch, atomically — genuinely debits each request's principal (Thosmamis's own bulk-pay never does this; see `memory.md`'s 2026-08-09 finding) |
+| POST | `/api/v1/cash-requests/bulk-pay/<batch_id>/cancel/` | `can_process_payment` | Reverse a bulk payment batch — genuinely reversible, since the forward path genuinely created something to reverse |
 | GET/PATCH | `/api/v1/cash-config/` | `IsMDorHOD`-equivalent | Tenant's `CashSystemConfiguration` singleton |
 | GET | `/api/v1/container-deposits/<id>/history/` | `IsAuthenticated, IsTenantMember` | Status change audit trail |
 | POST | `/api/v1/container-deposits/<id>/rollover/` | `IsAuthenticated, IsTenantMember` | Roll a deposit forward |

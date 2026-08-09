@@ -1,7 +1,7 @@
 from django.contrib import admin
 from apps.cash.models import (
     RequestCategory, ServiceProvider, ShippingLine, CashSystemConfiguration,
-    CashRequest, RequestApproval, ContainerDeposit,
+    BulkPaymentBatch, CashRequest, RequestApproval, ContainerDeposit,
     ContainerDepositStatusHistory, DepositRollOver,
 )
 
@@ -54,3 +54,9 @@ class ContainerDepositStatusHistoryAdmin(admin.ModelAdmin):
 @admin.register(DepositRollOver)
 class DepositRollOverAdmin(admin.ModelAdmin):
     list_display = ("container_deposit", "clearance_file", "created_by", "created_at")
+
+
+@admin.register(BulkPaymentBatch)
+class BulkPaymentBatchAdmin(admin.ModelAdmin):
+    list_display = ("id", "branch", "currency", "total_charges", "processed_by", "cancelled_at", "created_at")
+    list_filter = ("currency", "payment_method")

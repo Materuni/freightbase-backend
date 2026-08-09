@@ -65,6 +65,13 @@ class CashRequest(StatusModel):
     # docs/gap-closure/modules/08-cash-management/design.md §3.
     branch = models.ForeignKey("branches.Branch", null=True, blank=True, on_delete=models.PROTECT, related_name="cash_requests")
 
+    # Set only when paid as part of a bulk batch (Phase B) — lets a single
+    # request's payment be identified as belonging to a batch, e.g. for
+    # display, without the batch needing its own M2M.
+    bulk_payment_batch = models.ForeignKey(
+        "cash.BulkPaymentBatch", null=True, blank=True, on_delete=models.SET_NULL, related_name="cash_requests",
+    )
+
     class Meta:
         ordering = ["-created_at"]
 
@@ -201,6 +208,64 @@ class CashRequest(StatusModel):
             self.save(update_fields=["amount_paid", "payment_status", "branch", "transaction_charges", "updated_at"])
 
         return self
+
+    def cancel_payment(self, *, cancelled_by, reason=""):
+        """Reverse every not-yet-reversed expense/external_payment
+        transaction this request's payment(s) created, crediting the branch
+        back for the 'expense' ones (the 'external_payment' ones never
+        touched a branch balance, so reversing them is a record only).
+
+        Ported from Thosmamis's real, working `cancel_payment()` — unlike
+        the bulk-pay path (see memory.md's 2026-08-09 finding), the
+        single-request payment/cancel pair in Thosmamis is correct; this
+        follows it, adjusted to this app's field names and the `reversed_by`
+        double-reversal guard Module 1 didn't have until this phase.
+        """
+        from apps.branches.models import Branch, BranchTransaction
+
+        if self.payment_status not in ("paid", "partially_paid"):
+            raise ValueError("This request has no payment to cancel.")
+
+        content_type = ContentType.objects.get_for_model(self)
+        to_reverse = list(BranchTransaction.objects.filter(
+            source_content_type=content_type, source_object_id=str(self.id),
+            transaction_type__in=["expense", "external_payment"],
+            is_reversal=False, reversed_by__isnull=True,
+        ))
+        if not to_reverse:
+            raise ValueError("No payment transactions found to reverse for this request.")
+
+        reversed_total = Decimal("0.00")
+        with transaction.atomic():
+            for original in to_reverse:
+                if original.transaction_type == "expense":
+                    locked_branch = Branch.objects.select_for_update().get(pk=original.branch_id)
+                    locked_branch.update_balance(original.currency, original.amount, operation="add")
+
+                reversal = BranchTransaction.objects.create(
+                    branch_id=original.branch_id,
+                    transaction_type="reversal",
+                    currency=original.currency,
+                    amount=original.amount,
+                    is_reversal=True,
+                    status="Active",
+                    current_status="Approved",
+                    description=f"Reversed payment for {self.request_number}" + (f" — {reason}" if reason else ""),
+                    source_content_type=content_type,
+                    source_object_id=str(self.id),
+                    created_by=cancelled_by,
+                    decided_by=cancelled_by,
+                )
+                original.reversed_by = reversal
+                original.save(update_fields=["reversed_by"])
+                reversed_total += original.amount
+
+            self.amount_paid = Decimal("0.00")
+            self.transaction_charges = Decimal("0.00")
+            self.payment_status = "not_paid"
+            self.save(update_fields=["amount_paid", "transaction_charges", "payment_status", "updated_at"])
+
+        return reversed_total
 
     @classmethod
     def _next_request_number(cls, year: int) -> str:

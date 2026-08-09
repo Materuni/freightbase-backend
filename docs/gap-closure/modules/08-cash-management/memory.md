@@ -4,6 +4,24 @@
 
 ---
 
+### 2026-08-09 — Phase B re-verification finding: Thosmamis's bulk payment never debits the principal, and its own cancellation would crash
+
+**Who/what:** agent, re-verification pass before starting Phase B, same session as Phases 0/A/C.
+
+**Git log check:** No commits touching `apps/cash_management` (Thosmamis) or `apps/cash` (Freightbase) since the last check. Nothing to re-read for drift.
+
+**What was found — a third real bug in the source system, not a doc error:** Read `BulkPaymentView.post()` (`apps/cash_management/views/cash_request_views.py:664-796`) and `BulkPaymentBatch.cancel_bulk_payment()` (`apps/cash_management/models/bulk_payment.py`) in full.
+
+1. **The forward bulk-pay path never debits the branch for the principal amount.** It checks `cashier_branch.has_sufficient_balance(currency, total_amount + total_charges)` up front, then loops over every `CashRequest` in the batch setting `payment_status='Paid'`, `amount_paid=...`, `branch=cashier_branch` — and never once decrements `cashier_branch.balance_<currency>` for any individual request's amount. The *only* balance write in the whole method is for `total_charges` (and only `if total_charges > 0`). A bulk payment of, say, 10 requests totalling 5,000,000 TZS marks all 10 "Paid" while the branch's actual stored balance drops by nothing (or only by whatever shared charge was set, which could be zero). This is the exact failure mode Module 8's `prd.md` §1 was written about — money marked moved that never actually moved — present in the bulk path specifically, even though the single-payment path (ported correctly in Phase 0) gets this right.
+2. **Its own cancellation would crash on real use, not just silently no-op.** `cancel_bulk_payment()` calls `req.cancel_payment(...)` per request, which looks up `BranchTransaction.objects.filter(content_type=..., object_id=req.id, transaction_type__in=['expense','external_payment'], is_reversal=False)` and raises `ValueError('No payment transactions found to reverse')` if that queryset is empty. Since the forward bulk-pay path (finding 1) never creates a per-request `expense`/`external_payment` `BranchTransaction` — only one aggregate row for the batch's shared charges, linked to the *batch* via `content_type`, not to any individual request — that per-request lookup always comes back empty. Every call to `cancel_bulk_payment()` would raise on its first iteration.
+3. **`design.md`'s description of `/cash-requests/<id>/cancel/` doesn't match the real endpoint.** The doc says "Cancel a request not yet paid," gated "owner or admin." The actual `CashRequestCancelView` (line 990) does the opposite: it reverses an *already-paid* request's payment (full, via `cancel_payment()`, or a single tranche via `cancel_single_payment()`), gated by `can_be_processed_by()` — the same permission as paying, not an owner/admin check. Corrected in `design.md` §1.
+
+**Decision:** Freightbase's bulk-pay will not reproduce either bug. It reuses the already-correct, already-tested `CashRequest.process_payment()` (Phase 0) once per request inside one outer `transaction.atomic()` block — so each request's principal is genuinely debited, under the same row-lock guarantees as single payment, and a failure partway through the batch rolls back everything already applied (design.md §5's edge case, now actually enforced rather than assumed). Bulk-cancel reverses what was actually created, because the forward path actually creates it. The single-request `/cancel/` endpoint is built to match the real, working Thosmamis semantics (reverses a payment, gated the same as paying) — not the stale description that was in this doc.
+
+**Also confirmed real and reusable as-is**: `CashRequestPaymentValidationView` (line 838) — a GET, no-mutation, advisory pre-check that tells the caller whether a planned payment would succeed given optional query params, without actually paying. Internally consistent, no broken references. Ported as `validate-payment`. `CashRequestStatsView` (line 1151) — real and working, but keyed on Thosmamis's single `request_type` field; Freightbase has no equivalent single field (it has four independent classification booleans from Phase 0), so the stats breakdown is adapted to group by those flags instead, not ported field-for-field.
+
+---
+
 ### 2026-08-09 — Phase C (deposit depth) implemented
 
 **Who/what:** agent, same session, picked up after Phase A (Phase C has no dependency on Phase A/0, so this was just next in the doc, not blocked-then-unblocked).
