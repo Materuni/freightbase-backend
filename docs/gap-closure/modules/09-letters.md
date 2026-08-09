@@ -2,12 +2,13 @@
 
 **Status:** 🟢 Near-complete
 **Owner:** _unassigned_
-**Thosmamis reference:** `apps/letters/models/{category.py, letter.py, organization.py, reference.py}`
-**Freightbase location:** `apps/letters/models/{category.py, letter.py, organization.py}`
+**Thosmamis reference:** `apps/letters/{models/{category.py, letter.py, organization.py, reference.py}, views/{letter_views.py, category_views.py, organization_views.py, reference_views.py}}`
+**Freightbase location:** `apps/letters/{models/{category.py, letter.py, organization.py}, views/{letter.py, category.py, organization.py}}`
+**Verification:** models + views read directly in both repos — confirmed near-complete at the action level too, the best-verified "near-complete" rating in this audit
 
 ## Current state in Freightbase
 
-`LetterCategory`, `Letter`, `Organization`, `Address` all exist and track Thosmamis closely — reference numbering, approval status, signed/sent dates, language choice, organization directory with default-address flagging. This is genuinely close to parity; treat remaining items as a punch list, not a rebuild.
+`LetterCategory`, `Letter`, `Organization`, `Address` all exist and track Thosmamis closely — reference numbering, approval status, signed/sent dates, language choice, organization directory with default-address flagging. **Confirmed by reading the view code:** `LetterViewSet` already has working `approve`/`reject`/`sign`/`mark_sent` actions with real model-level validation (`letter.approve()`/`.reject()`/`.sign()`/`.mark_sent()` each raise `ValueError` on an invalid transition, caught and returned as a 400) — this functionally matches Thosmamis's `LetterApprovalView`/`LetterSignatureView`/`LetterMarkAsSentView` trio. This module's "near-complete" rating is the most solidly verified of any module in this audit — remaining items really are a punch list, not a rebuild, and the fields identified in the original models-only pass still stand as the actual remaining gap.
 
 ## Gap list
 
