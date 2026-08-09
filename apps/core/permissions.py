@@ -3,6 +3,24 @@ from django.db import connection
 from django_tenants.utils import get_public_schema_name
 
 
+def _active_membership(request):
+    """Active Membership for request.user on request.tenant, or None.
+
+    Shared by the role-archetype permission classes below so each one
+    doesn't repeat the same tenant-scoped query (and so they can't
+    accidentally diverge on what "active" means) — see IsTenantMember above
+    for why tenant scoping must be re-verified per request rather than
+    trusted from the token alone.
+    """
+    if not (request.user and request.user.is_authenticated):
+        return None
+    tenant = getattr(request, "tenant", None)
+    if not tenant:
+        return None
+    from apps.accounts.models import Membership
+    return Membership.objects.filter(user=request.user, tenant=tenant, status="active").first()
+
+
 class IsPlatformAdmin(BasePermission):
     def has_permission(self, request, view):
         u = request.user
@@ -45,3 +63,47 @@ def HasEntitlement(entitlement_code: str):
             return bool(tenant) and has_entitlement(tenant, entitlement_code)
 
     return _HasEntitlement
+
+
+class IsOwnerOrHOD(BasePermission):
+    """Owner, Administrator, or HOD-archetype on the request's tenant.
+
+    Mirrors Thosmamis's IsMDorHOD (core/permissions.py): MD's closest
+    Freightbase analogue is Owner, and Admin is included alongside it since
+    Freightbase already treats owner/admin as one management tier elsewhere
+    (see TeamView._is_admin). Used for general branch/org management, not
+    for money-movement approval — see IsHeadOfFinance for that.
+    """
+
+    def has_permission(self, request, view):
+        if getattr(request.user, "is_platform_admin", False):
+            return True
+        m = _active_membership(request)
+        return bool(m and (m.role in ("owner", "admin") or m.archetype == "hod"))
+
+
+class IsFinance(BasePermission):
+    """Finance-archetype on the request's tenant. Mirrors Thosmamis's
+    IsAccountant (job_title in ['ACCOUNTS', 'CASHIER'])."""
+
+    def has_permission(self, request, view):
+        if getattr(request.user, "is_platform_admin", False):
+            return True
+        m = _active_membership(request)
+        return bool(m and m.archetype == "finance")
+
+
+class IsHeadOfFinance(BasePermission):
+    """Sole gate for branch-transaction approve/reject (and, later, other
+    Finance-HOD-only approval actions). Kept as its own class rather than an
+    alias of IsFinance so this specific, non-tenant-configurable rule (see
+    docs/gap-closure/modules/01-accounts-branches/design.md §3) can diverge
+    from general Finance-archetype access without touching every other
+    Finance-gated view. Same underlying check today: see
+    User.is_head_of_finance() for why."""
+
+    def has_permission(self, request, view):
+        if getattr(request.user, "is_platform_admin", False):
+            return True
+        m = _active_membership(request)
+        return bool(m and m.archetype == "finance")

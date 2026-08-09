@@ -47,6 +47,15 @@ This is a Django + django-tenants + PostgreSQL project. Bring the database and c
 docker compose up -d db redis
 ```
 
+Then verify the database is actually reachable before doing anything else — don't assume it's up just because the command didn't error:
+
+```
+docker compose ps
+docker compose run --rm web python manage.py check --database default
+```
+
+`docker compose ps` should show `db` as `healthy`, and the `check` command should exit cleanly with no errors — it goes through the exact `DB_HOST`/`DB_PORT` and Docker network the tests will use, which is a more representative check than pinging Postgres directly. If either fails, stop and report the actual error rather than proceeding into migrations against a database that isn't really there.
+
 Run migrations and the app/tests inside the `web` service:
 
 ```

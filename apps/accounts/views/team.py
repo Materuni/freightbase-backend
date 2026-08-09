@@ -79,9 +79,18 @@ class TeamMemberView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+        new_archetype = request.data.get("archetype")
+        if new_archetype and new_archetype not in dict(Membership.ARCHETYPE_CHOICES):
+            return Response(
+                {"detail": "Invalid archetype."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         if new_role:
             m.role = new_role
         if new_status in ["active", "suspended"]:
             m.status = new_status
+        if new_archetype:
+            m.archetype = new_archetype
         m.save()
         return Response(MemberSerializer(m).data)

@@ -1,7 +1,7 @@
 # Module 1: Accounts & Branches — PRD
 
-**Status:** 🟡 Partial — auth/membership solid; org structure, role-permission layer, and branch ledger missing entirely
-**Last verified against live code:** 2026-08-09, deep audit pass (models + views + serializers read directly in both repos)
+**Status:** 🟡 Partial — Phase A (role-permission layer) complete; Branch model, ledger, org structure, and fuller auth/user management (Phases B–E) not started
+**Last verified against live code:** 2026-08-09, deep audit pass (models + views + serializers read directly in both repos); Phase A implemented and re-verified same day
 
 ## 1. Why this module matters
 

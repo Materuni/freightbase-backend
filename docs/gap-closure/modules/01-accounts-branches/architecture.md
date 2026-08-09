@@ -41,11 +41,13 @@ Accounts & Branches is a **shared-schema module** (`apps.accounts` lives in `SHA
 
 ### Role-permission check — used by other modules (not this module's own data, but this module's exported logic)
 
-- **Source**: Any approval-gated view in Modules 3/4/5/6/8 calling a permission class or `user.is_hod()`/`is_finance()`/`is_md()`/`is_head_of_finance()`-equivalent method
-- **Used by / read by**: `User`'s role/job-title fields (or `Membership.role` + archetype mapping — see `rules.md` for the exact decision), evaluated per-request
-- **Altered by / written to**: Nothing — this is a read-only check, not a data mutation. Document here anyway because it's a dependency every other module's data flow map should cite rather than re-derive.
+**Implemented 2026-08-09 (Phase A).** `User.is_md(tenant)` returns `Membership.role == 'owner'`; `is_hod(tenant)` returns `Membership.archetype == 'hod'`; `is_finance(tenant)` and `is_head_of_finance(tenant)` both return `Membership.archetype == 'finance'` (see `design.md` §4 for why the finance archetype directly grants head-of-finance authority, no separate department dimension). DRF permission classes `IsOwnerOrHOD`, `IsFinance`, `IsHeadOfFinance` (`apps/core/permissions.py`) wrap these for `permission_classes = [...]` use, mirroring Thosmamis's `IsMDorHOD`/`IsAccountant`/`is_head_of_finance()` gate.
+
+- **Source**: Any approval-gated view in Modules 3/4/5/6/8 calling `IsOwnerOrHOD`/`IsFinance`/`IsHeadOfFinance` as a `permission_classes` entry, or calling `user.is_hod(tenant)`/`is_finance(tenant)`/`is_md(tenant)`/`is_head_of_finance(tenant)` directly for finer-grained in-view checks.
+- **Used by / read by**: `Membership.role` and `Membership.archetype` for the row matching `(request.user, request.tenant, status='active')` — resolved fresh per request via `User._membership_for(tenant)` / `apps.core.permissions._active_membership(request)`, never cached on the user object.
+- **Altered by / written to**: Nothing — this is a read-only check, not a data mutation. Document here anyway because it's a dependency every other module's data flow map should cite rather than re-derive. (`Membership.archetype` itself is written by `TeamMemberView.patch()`, owner/admin only — same endpoint that already manages `role`.)
 - **Final destination**: A boolean allow/deny that gates whether a *different* module's write (approve a loan, process a fuel order, advance a clearance file) is allowed to proceed.
-- **Tenant isolation check**: N/A directly, but every permission check must be evaluated against `request.tenant`-scoped membership, never a global "is this user an HOD anywhere" check — a user who's HOD at tenant A must not be treated as HOD at tenant B.
+- **Tenant isolation check**: Every check is scoped to `Membership.objects.filter(user=..., tenant=request.tenant, status='active')` — a user who's HOD at tenant A gets `None` back (and therefore `False` from every check) when evaluated against tenant B, since no Membership row exists there. Covered by `apps/accounts/tests/test_role_permissions.py::test_role_and_archetype_are_scoped_per_tenant_not_globally` and `::test_permission_classes_deny_when_membership_belongs_to_other_tenant`. Platform admins (`User.is_platform_admin`) bypass all three permission classes, matching the existing bypass in `IsTenantMember`.
 
 ## 4. Multi-tenancy considerations
 

@@ -61,7 +61,7 @@ Don't start writing implementation code against a flat-file module without first
 
 | # | Module | Status | Owner | Doc |
 |---|---|---|---|---|
-| 1 | Accounts & Branches | 🟡 Partial | _unassigned_ | [modules/01-accounts-branches/](modules/01-accounts-branches/phases.md) |
+| 1 | Accounts & Branches | 🟡 Partial — 🟢 Phase A (role-permission layer) done, 🔴 Branch/ledger/org (Phases B–E) not started | _unassigned_ | [modules/01-accounts-branches/](modules/01-accounts-branches/phases.md) |
 | 2 | Directory (Clients) | 🟡 Partial | _unassigned_ | [modules/02-directory-clients.md](modules/02-directory-clients.md) |
 | 3 | Operations (Clearance) | 🟡 Partial | _unassigned_ | [modules/03-operations-clearance.md](modules/03-operations-clearance.md) |
 | 4 | Fleet (Transportation) | 🟡 Partial, thin | _unassigned_ | [modules/04-fleet-transportation.md](modules/04-fleet-transportation.md) |

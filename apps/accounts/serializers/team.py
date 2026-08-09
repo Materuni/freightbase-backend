@@ -9,7 +9,7 @@ class MemberSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Membership
-        fields = ["id", "username", "email", "role", "status", "created_at"]
+        fields = ["id", "username", "email", "role", "archetype", "status", "created_at"]
         read_only_fields = ["id", "created_at"]
 
 

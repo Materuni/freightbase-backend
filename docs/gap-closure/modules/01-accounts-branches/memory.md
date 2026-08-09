@@ -4,6 +4,37 @@
 
 ---
 
+### 2026-08-09 — Phase A (role-permission layer) implemented
+
+**Who/what:** agent, same-day continuation of the initial audit below. Re-ran the RULES.md §1 re-verification pass before writing code (same day as the audit, but the phase checklist's git-log/spot-check items were still explicitly unchecked, so treated as not-yet-done rather than assumed-fine).
+
+**Re-verification pass (RULES.md §1):**
+- `git log --oneline -- apps/accounts` in both repos: Thosmamis's most recent accounts-relevant commit predates the audit; Freightbase's most recent commit (`cf66981`, in-app notifications) doesn't touch `apps/accounts`. Nothing changed since the audit.
+- Spot-checked: Thosmamis `core/permissions.py` in full (confirmed `IsMDorHOD`, `IsAccountant`, `IsMDorHODorTransportationManager`, and ~20 other permission classes exist and behave as the doc described — job_title-based, not permission-based, for the archetype-relevant ones); Thosmamis `apps/accounts/models/user.py` (confirmed `is_hod`/`is_md`/`is_finance`/`is_head_of_finance`/`JOB_TITLE_CHOICES` exactly as characterized); Thosmamis `apps/accounts/views/organization_views.py::BranchTransactionApprovalView` (confirmed the inline `is_head_of_finance()` gate, not a separate permission class, for the approve/reject endpoint specifically); Freightbase `apps/accounts/models/membership.py` and `apps/accounts/views/team.py` (confirmed `Membership.ROLE_CHOICES` was exactly `owner`/`admin`/`staff`/`viewer` with no archetype concept, and `TeamMemberView.patch()`'s last-owner-protection pattern, before adding to it). All of the existing doc's claims held up — no corrections needed.
+- Note for next time: my first grep for the Thosmamis permission classes only searched `apps/`, not the repo root, and came back empty — a false "these don't exist as classes" scare that a wider grep (`core/permissions.py`) immediately resolved. Search the whole repo, not just the app directories, before concluding something's absent.
+
+**Decisions made this phase:**
+- **`Membership.archetype`, not overloading `role`.** Went with the "new field" option `phases.md` explicitly left open, not folding archetypes into `ROLE_CHOICES`. Reason: `design.md`'s permission matrix says Owner/Admin get transaction-approval "unless also Head of Finance" — that phrasing only makes sense if a person can hold a workspace role and an operational archetype simultaneously (e.g. owner *and* finance), which a single-select role field can't represent. `role` keeps governing workspace/team/billing management (unchanged); `archetype` (`none`/`hod`/`finance`) governs approval authority, mirroring Thosmamis's job_title dimension. Documented in `design.md` §4.
+- **`is_head_of_finance(tenant)` == `archetype == 'finance'`, full stop.** Thosmamis derives this from HOD-of-Finance-department (`is_hod()` AND `department.code in ('FIN','FINANCE')`) — a two-dimensional check. Freightbase has no Department model yet (that's Phase D) and rules.md already scoped archetypes down to a fixed set for launch, so the finance archetype directly carries head-of-finance authority rather than requiring a second department check. This is the launch-scope simplification rules.md anticipated, not an accidental weakening — Owner/Admin still get nothing for free.
+- **MD-equivalent == `role == 'owner'`.** Freightbase has no separate "MD" concept; Owner is the workspace's top authority and the natural analogue.
+- **`IsOwnerOrHOD` includes `role == 'admin'`**, unlike Thosmamis's `IsMDorHOD` (MD/HOD only, no "admin" concept in a single-tenant system). Freightbase already treats owner/admin as one management tier elsewhere (`TeamView._is_admin`), so excluding admin here would be a new, undocumented distinction rather than a port.
+- **Platform admins (`User.is_platform_admin`) bypass all three new permission classes**, matching the existing bypass in `IsTenantMember` and Thosmamis's superuser-bypass convention (`_is_elevated_user`) — a platform-support escape hatch, not a weakening of the tenant-facing rule.
+- **`archetype` is settable via the existing `TeamMemberView.patch()`**, not a new endpoint — same owner/admin-only gate that already manages `role`, extended with one more field and a choice-validity check.
+
+**What was built:**
+- `apps/accounts/models/membership.py`: `Membership.archetype` field + migration `0004_membership_archetype`.
+- `apps/accounts/models/user.py`: `User.is_md/is_hod/is_finance/is_head_of_finance(tenant)`, each resolving a fresh tenant-scoped `Membership` lookup via `_membership_for(tenant)` — no caching, no global check.
+- `apps/core/permissions.py`: `IsOwnerOrHOD`, `IsFinance`, `IsHeadOfFinance`, plus a shared `_active_membership(request)` helper.
+- `apps/accounts/admin.py`, `apps/accounts/serializers/team.py`, `apps/accounts/views/team.py`: surfaced `archetype` alongside the existing `role` management flow.
+- `apps/accounts/tests/test_role_permissions.py`: 18 tests — positive/negative per method and permission class, suspended-membership denial, no-membership denial, cross-tenant isolation at both the model-method and permission-class level, unauthenticated/missing-tenant denial, platform-admin bypass.
+- `architecture.md` §3 (role-permission-check block) and `design.md` §4 updated with the concrete field names and Thosmamis→Freightbase mapping table.
+
+**Verification:** Full suite (`pytest` at repo root, not just the new file) — 26 passed (8 pre-existing + 18 new), 0 failures, 0 regressions. Local dev env stood up for this session: venv + `requirements/development.txt`, `.env` pointing at the pre-existing local `freightbase` Postgres DB (not Docker — Docker isn't installed on this machine; used the native `psql` install instead), `migrate_schemas --shared` applied cleanly including the new migration.
+
+**Next steps:** Phase B (Branch model) is now unblocked. Per `rules.md`, coordinate Phase B's timing with Module 8's Phase 0 (fund-validation) rather than building Branch in isolation.
+
+---
+
 ### 2026-08-09 — Initial deep audit + 6-file kit built
 
 **Who/what:** agent deep-audit pass, full views/serializers/models re-pass (not just models), followed by conversion into the `prd.md`/`architecture.md`/`design.md`/`phases.md`/`rules.md`/`memory.md` structure.
