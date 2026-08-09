@@ -20,27 +20,27 @@ This is the authoritative, checkbox-driven implementation tracker for this modul
 - [x] Data flow documented in `architecture.md` (role-permission-check block already scaffolded there) — updated with concrete field/class names.
 
 ## Phase B — Branch model + access control
-**Status:** not started
+**Status:** complete (2026-08-09)
 **Depends on:** Phase A (uses the role layer for write permissions)
 
-- [ ] Decide and document tenant-app placement for `Branch` (see `architecture.md` §4)
-- [ ] `Branch` model: fields, currency balances (per tenant-configured currency list — see `rules.md`), parent/sub-branch FK, manager FK
-- [ ] Migration + admin registration
-- [ ] Serializer + list/create/detail/update/delete views + urls, gated per the permission matrix in `design.md`
-- [ ] `authorized_branches` M2M on `User`, plus `can_operate_in_branch()` / `get_accessible_branches()` methods + accessible-branches endpoint
-- [ ] Tests: branch access checks, cross-tenant isolation for branches specifically
+- [x] Decide and document tenant-app placement for `Branch` (see `architecture.md` §4) — new `apps.branches` TENANT_APPS app.
+- [x] `Branch` model: fields, currency balances (per tenant-configured currency list — see `rules.md`), parent/sub-branch FK, manager FK — currency set confirmed with the business 2026-08-09: TZS/USD/ZMW with the same aliases as Thosmamis (Tsh/Dollar/Kwacha).
+- [x] Migration + admin registration
+- [x] Serializer + list/create/detail/update/delete views + urls, gated per the permission matrix in `design.md` — `BranchViewSet`, read: `IsTenantMember`; write: `IsOwnerOrHOD`.
+- [x] `authorized_branches` M2M on `User`, plus `can_operate_in_branch()` / `get_accessible_branches() `methods + accessible-branches endpoint — **implemented as a tenant-scoped `BranchAuthorization` junction model in `apps.branches`, not a literal M2M field on `User`.** A M2M on the shared-schema `User` would need its through table in the public schema referencing tenant-private `Branch` rows — structurally unsound for tenant isolation. See `memory.md` and `design.md` §4 for the full reasoning; `User.can_operate_in_branch()`/`get_accessible_branches()` and `GET /api/v1/branches/accessible/` behave exactly as originally specified.
+- [x] Tests: branch access checks, cross-tenant isolation for branches specifically — `apps/branches/tests/test_branch.py`, 12 tests, including two that create same-`branch_code` rows in different tenant schemas to prove isolation is structural, not just filtered.
 
 ## Phase C — Branch transaction ledger (the larger, easy-to-underestimate piece)
-**Status:** not started
+**Status:** complete (2026-08-09)
 **Depends on:** Phase B (needs Branch to exist)
 
-- [ ] `BranchTransaction` model: type (deposit/transfer_out/transfer_in), currency, amount, balance_before/after snapshot, status, current_status/previous_status, description
-- [ ] Deposit-creation view/serializer (creates a Pending transaction, doesn't touch balance yet)
-- [ ] Transfer-creation view/serializer (source/destination branch, Pending)
-- [ ] Approval view: Finance-HOD-only, atomic + row-locked (`select_for_update` on source branch), approve path updates balance with before/after snapshot and creates the paired `transfer_in` record on the destination branch for transfers, reject path records a reason without touching balance
-- [ ] Daily balance snapshot + stats views, CSV export, branch-balances-summary view
-- [ ] Tests: concurrent-transfer race (two transfers from the same branch shouldn't both succeed past the balance), reject path leaves balance untouched, approve path's before/after snapshot is correct, insufficient-balance rejection
-- [ ] Data flow maps for deposit and transfer confirmed accurate in `architecture.md` against the actual implementation (update if it diverged from the plan)
+- [x] `BranchTransaction` model: type (deposit/transfer_out/transfer_in), currency, amount, balance_before/after snapshot, status, current_status/previous_status, description — plus `destination_branch` FK (necessary for the transfer state machine, not in the original literal field list — see `memory.md`).
+- [x] Deposit-creation view/serializer (creates a Pending transaction, doesn't touch balance yet) — `BranchViewSet.deposits`.
+- [x] Transfer-creation view/serializer (source/destination branch, Pending) — `BranchViewSet.transfers`. Who may *create* a request (as opposed to approve it) follows design.md §5's permission matrix (Owner/Admin/HOD/Finance, or any staff authorized on the specific branch) — broader than Thosmamis's finance-role-only creation gate; see `memory.md` for why that's treated as an intentional, already-documented design choice rather than a literal port.
+- [x] Approval view: Finance-HOD-only, atomic + row-locked (`select_for_update` on source branch), approve path updates balance with before/after snapshot and creates the paired `transfer_in` record on the destination branch for transfers, reject path records a reason without touching balance — `BranchTransactionViewSet.approve`/`.reject`. **Improvement over the Thosmamis source**: both source *and* destination branch rows are locked (in a fixed order, to avoid deadlock) before either balance is touched — Thosmamis's own approval view only locks the source and writes the destination via a plain read-then-write, which is a latent lost-update race on concurrent transfers into the same destination. Closed here; see `memory.md`.
+- [x] Daily balance snapshot + stats views, CSV export, branch-balances-summary view — `daily-balance` computed on the fly from `BranchTransaction.balance_after` snapshots rather than a separately-persisted daily-snapshot model (see `memory.md` for why); CSV export added to the existing `transactions` action (`?format=csv`); `balances-summary` implemented.
+- [x] Tests: concurrent-transfer race (two transfers from the same branch shouldn't both succeed past the balance), reject path leaves balance untouched, approve path's before/after snapshot is correct, insufficient-balance rejection — `apps/branches/tests/test_transaction.py`, 12 tests including two genuine multi-threaded concurrency tests (transfer race, and a concurrent-deposit lost-update race) against a real Postgres connection per thread.
+- [x] Data flow maps for deposit and transfer confirmed accurate in `architecture.md` against the actual implementation (update if it diverged from the plan) — updated; the destination-lock fix is now reflected there.
 
 ## Phase D — Department / JobCategory + fuller auth + user management
 **Status:** not started

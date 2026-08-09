@@ -40,6 +40,7 @@ SHARED_APPS = [
 # Domain apps are ported into here in Phase 2 (transportation, clearance,
 # finance, fuel, bond, ...). Each becomes a per-tenant app.
 TENANT_APPS = [
+    "apps.branches",
     "apps.directory",
     "apps.fleet",
     "apps.operations",

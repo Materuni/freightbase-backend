@@ -43,6 +43,30 @@ class User(AbstractUser, UUIDModel):
         m = self._membership_for(tenant)
         return bool(m and m.archetype == "finance")
 
+    def can_operate_in_branch(self, branch):
+        """Whether this user may operate in `branch` (payments, approvals).
+        No `tenant` argument here, unlike the role-archetype methods above:
+        `branch` is a `branches.Branch` instance, which — being tenant-scoped
+        — can only ever be an instance from whichever tenant schema is
+        currently active on this DB connection, so there's no cross-tenant
+        ambiguity to resolve."""
+        if self.is_platform_admin:
+            return True
+        if branch.manager_id == self.id:
+            return True
+        return branch.authorized_users.filter(user=self).exists()
+
+    def get_accessible_branches(self):
+        """Branches (in the current tenant schema) this user can operate
+        in: those they manage, plus those they're explicitly authorized on."""
+        from apps.branches.models import Branch
+
+        if self.is_platform_admin:
+            return Branch.objects.all()
+        managed = Branch.objects.filter(manager=self)
+        authorized = Branch.objects.filter(authorized_users__user=self)
+        return (managed | authorized).distinct()
+
     def is_head_of_finance(self, tenant):
         """Final approver for branch transactions (and, later, cash/fuel
         requests) at `tenant`. Thosmamis derives this from HOD-of-the-Finance-

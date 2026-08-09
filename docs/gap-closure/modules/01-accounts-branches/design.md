@@ -67,6 +67,23 @@ All four `User` methods (`is_md`, `is_hod`, `is_finance`, `is_head_of_finance`) 
 | View branch balances | ✅ | ✅ | ✅ (if authorized on the branch) | ❌ |
 | Manage branches (create/edit/delete) | ✅ (per role-archetype decision) | — | ❌ | ❌ |
 
+## 5a. Branch implementation (Phase B, 2026-08-09)
+
+- App placement: `apps.branches` (new `TENANT_APPS` entry) — see `architecture.md` §4.
+- `Branch.CURRENCY_BALANCE_FIELD_MAP` includes the Thosmamis aliases (`Tsh`→`balance_tzs`, `Dollar`→`balance_usd`, `Kwacha`→`balance_kwacha`) alongside the canonical `TZS`/`USD`/`ZMW` codes — currency set confirmed with the business 2026-08-09 to match Thosmamis exactly, aliases included.
+- `Branch.update_balance()` is a plain read-then-write on an already-fetched instance — it does **not** lock the row itself. Callers (the Phase C approval view) are responsible for `select_for_update()` before calling it. Documented as a docstring warning on the method itself so this isn't accidentally called from an unlocked path later.
+- `BranchViewSet` (`ModelViewSet` + router, matching the existing `apps.cash` pattern): read gated by `IsTenantMember`, write (create/update/partial_update/destroy) gated by `IsOwnerOrHOD` via `get_permissions()` override. Balance fields are `read_only` on the serializer — the only legitimate way to change a balance is an approved deposit/transfer (Phase C), never a direct `PATCH /branches/<id>/`.
+- `GET /api/v1/branches/accessible/` implemented as a `@action(detail=False)` on `BranchViewSet` rather than a separate view class — same router, same base permission (`IsTenantMember`; any authenticated tenant member can ask "what can I see", the response itself is what's scoped).
+
+## 5b. BranchTransaction / approval implementation (Phase C, 2026-08-09)
+
+- `BranchTransaction` gained a `destination_branch` FK not in the original literal field list (`type/currency/amount/balance_before/after/status/current_status/previous_status/description`) — required to represent "Approve a transfer whose destination branch is missing/inactive" from this doc's own edge-case list; a plain FK, not Thosmamis's generic `content_type`/`object_id` relation, since the only ever-referenced model is `Branch`.
+- `BranchTransactionViewSet` is read/approve/reject only — `POST /branches/<id>/deposits/` and `/transfers/` (on `BranchViewSet`, not this resource) are the only creation paths, matching the API surface table above.
+- **Who may create a deposit/transfer request** (as opposed to approve one) follows this doc's own permission matrix below (Owner/Admin, Head of Finance, or staff authorized on the specific branch) — this is *broader* than Thosmamis's `_is_branch_finance_user` check (finance-ish job titles only; a plain authorized staff member cannot create a request in Thosmamis). Treated as an intentional, already-written design decision (creation is low-risk — nothing moves until a separate Finance-HOD approval — so opening it up to any authorized staff member is a defensible product choice) rather than silently narrowing back to Thosmamis's stricter rule; see `memory.md` for the full reasoning.
+- **Approval locks both branches on a transfer, not just the source** (`select_for_update()` on source and destination together, fixed ascending-id order to avoid deadlock) — a correctness improvement over Thosmamis's own approval view, which only locks the source and writes the destination's balance via a plain read-then-write. See `architecture.md`'s transfer data flow map for the full reasoning and the tests that prove it.
+- `GET /branches/<id>/daily-balance/` is computed from `BranchTransaction.balance_after` snapshots grouped by day, not a separately-persisted `BranchDailyBalance` model — every number it needs already exists on the transaction rows created by the approval flow above; a second persisted snapshot table would just be a second place for the same number to drift.
+- CSV export (`?format=csv`) is a query-param branch on the existing `transactions` action, not a separate `/export/` endpoint — one fewer URL to keep in sync with the JSON version.
+
 ## 6. Edge cases & error handling
 
 - Two concurrent approvals of the same Pending transaction: the `status='Pending'` filter in the approval queryset + row locking must ensure only one succeeds; the second should get a clean 404 ("not found" because it's no longer Pending), not a corrupted double-debit.

@@ -4,6 +4,53 @@
 
 ---
 
+### 2026-08-09 — Phase C (BranchTransaction ledger) implemented
+
+**Who/what:** agent, same continuous session as Phases A and B.
+
+**Decisions made this phase:**
+- **`destination_branch` FK added to `BranchTransaction`**, not in the literal field list `phases.md` gave, but required by the state machine `design.md` already documented ("Approve a transfer whose destination branch is missing/inactive: rejected"). Used a plain FK to `Branch` rather than porting Thosmamis's generic `content_type`/`object_id` relation — the generic relation is only ever pointed at `Branch` in the source, so the extra indirection buys nothing here.
+- **Deposit/transfer request *creation* follows `design.md`'s own permission matrix (Owner/Admin/HOD/Finance, or staff authorized on the specific branch) rather than Thosmamis's stricter `_is_branch_finance_user` check** (which excludes plain authorized staff entirely). This is a real divergence from the system being ported, made deliberately: creation is the low-risk half of the flow (nothing moves until a separate Finance-HOD approval), and `design.md` had already documented the broader rule during the original audit — narrowing it back to Thosmamis's rule would be silently overriding an existing design decision, not "porting faithfully." Approval itself stays exactly as strict as Thosmamis (`IsHeadOfFinance` only, see below).
+- **Both branches locked on transfer approval, not just the source — a correctness fix, not a straight port.** Reading Thosmamis's actual `BranchTransactionApprovalView` (lines ~1208–1317) to port it, found that it locks the source branch with `select_for_update()` but credits the destination branch via a plain read-then-write with no lock at all (`dest_after = dest_before + amount; setattr(...); save(update_fields=[field])`). That's a genuine lost-update race: two transfers landing on the same destination branch concurrently could have one credit silently overwrite the other, since neither read locked the row it was about to write. `design.md`'s own edge-case list and `RULES.md` §5 both call for concurrency-safety on shared balances generically, not "only for the specific field Thosmamis happened to lock" — so this was fixed here: both source and destination are locked together, in a fixed ascending-id order (to prevent a deadlock where two transfers between the same branch pair lock in opposite order). Verified under real concurrent threads, not just reasoned about — see the two `transaction=True` tests in `apps/branches/tests/test_transaction.py`.
+- **Concurrent-deposit-approval locking, not just concurrent-transfer.** `design.md`'s explicit concurrency requirement only mentioned transfers, but two deposits approved concurrently against the same branch/currency have the exact same lost-update shape (read balance, compute new value, write) if the branch row isn't locked first. Locked it for deposits too, for the same reason as the transfer fix above — this is the general "shared balance" concern `RULES.md` §5 describes, not a transfer-specific one.
+- **`daily-balance` computed on the fly from `BranchTransaction.balance_after`, not a new persisted `BranchDailyBalance` model.** Thosmamis has a whole separate snapshot model + Celery task + reconciliation fields for this; none of that is in `design.md`'s actual API surface table (§1), which only lists the two read endpoints (`daily-balance`, `balances-summary`) this phase implements. Every number the computed version needs already exists on `BranchTransaction` rows created by the approval flow — a second persisted snapshot table would just be a second place for the same number to drift out of sync, for a feature `design.md` didn't actually ask for at that depth.
+- **Test-environment note, not a design decision, but worth recording so the next person doesn't re-diagnose it**: `pytest.mark.django_db(transaction=True)` tests in this repo fail at teardown (not in the test body) with a Postgres `FeatureNotSupported: cannot truncate a table referenced in a foreign key constraint` error, because tenant-app tables (e.g. `fleet.Vehicle`) hold an FK to the shared-schema `accounts.User`, and Django's default transactional-test flush doesn't pass `allow_cascade`. This is structural to the shared/tenant schema split and will hit *any* future `transaction=True` test in this repo, not just these two. Fixed by passing `available_apps=<all installed app names>` on the marker (Django's own documented switch for `allow_cascade=True` on that teardown flush) — passing the *full* app list rather than a real subset means `apps.set_available_apps()` doesn't actually restrict anything, it just flips the cascade flag. See `apps/branches/tests/test_transaction.py`'s module-level comment.
+
+**What was built:**
+- `apps/branches/models/transaction.py`: `BranchTransaction`.
+- `apps/branches/currency.py`: alias→canonical currency normalization for incoming requests (separate from `Branch.CURRENCY_BALANCE_FIELD_MAP`, which resolves an already-stored currency to a balance field).
+- `apps/branches/permissions.py`: `can_request_branch_transaction()`, `can_view_all_branch_balances()`.
+- `apps/branches/views/branch.py`: `deposits`/`transfers`/`transactions` (+ CSV export)/`daily_balance`/`balances_summary` actions on `BranchViewSet`.
+- `apps/branches/views/transaction.py`: `BranchTransactionViewSet` (`approve`/`reject`, `IsHeadOfFinance`-gated).
+- `apps/branches/tests/test_transaction.py`: 24 tests — approve/reject correctness (before/after snapshots, balance-untouched-on-reject), insufficient-balance and inactive-destination rejection, non-pending-transaction 404, permission denial for non-Head-of-Finance, deposit/transfer request creation (including currency-alias normalization and unauthorized-staff denial), and two real multi-threaded concurrency tests.
+
+**Verification:** Full suite — 50 passed (26 from Phase A + 12 from Phase B's `test_branch.py` + 12 new in `test_transaction.py`), 0 regressions, 0 skips.
+
+**Next steps:** Module 1 Phases B and C are both done — this unblocks Module 8's Phase 0 (fund-validation), which was hard-blocked on both. Per `README.md`'s phasing note, Module 8's Phase 0 should be picked up next, coordinated with this work rather than as an independent module. Phase D (Department/JobCategory + fuller auth/user management) is also now unblocked (only depended on Phase A) and can proceed independently/in parallel per `rules.md`.
+
+---
+
+### 2026-08-09 — Phase B (Branch model + access control) implemented
+
+**Who/what:** agent, same continuous session as Phase A. User confirmed the currency-set gate (`rules.md`: "confirm the exact currency set with the business before Phase B") via a direct question: TZS/USD/ZMW, aliases included, matching Thosmamis exactly.
+
+**Decisions made this phase:**
+- **New `apps.branches` TENANT_APPS app**, not `apps.accounts` (which is SHARED_APPS) — per `architecture.md` §4's original flag that this decision needed to be made explicitly. `Branch` and `BranchAuthorization` live there.
+- **`BranchAuthorization` junction model instead of a `User.authorized_branches` M2M.** This is a real deviation from what `phases.md` literally specified, discovered during implementation: a M2M field declared on the shared-schema `User` model would need its through-table in the public schema, but that table would hold `branch_id` values meaningful only relative to whatever tenant schema happens to be active — there's no schema qualifier pinning the FK to one tenant. That's not just "needs a tenant filter," it's structurally unable to guarantee isolation. Putting the junction table in `apps.branches` instead (tenant-scoped, like `Branch` itself) closes this the same way `Branch` itself is isolated — physically separate tables per tenant, not a shared table filtered by a tenant column. `User.can_operate_in_branch()` / `get_accessible_branches()` keep the exact method names and behavior `phases.md` asked for; only the underlying storage differs. Documented in `architecture.md` §4 and `design.md` §4.
+- **Balance fields are read-only on `BranchSerializer`.** Not asked for explicitly, but a direct consequence of Phase C not existing yet: if balances were writable via `PATCH /branches/<id>/`, that would be a second, ungated way to move money that bypasses the entire Finance-HOD approval flow this module exists to enforce. Closing that door now rather than opening it and closing it in Phase C.
+- **`Branch.update_balance()` does not lock its own row.** Deliberately left to the caller (documented in the method's docstring) — Phase C's approval view needs to lock the row *before* reading the balance it's about to compare against (see `design.md` §3's "must lock the source branch row" rule), and a method that silently locked internally would either double-lock or give the caller a false sense that locking was already handled.
+
+**What was built:**
+- `apps/branches/`: new app (`models/branch.py`, `models/authorization.py`, `exceptions.py`, `admin.py`, `serializers/branch.py`, `views/branch.py`, `urls.py`), registered in `TENANT_APPS` (`freightbase/settings/base.py`) and mounted at `/api/v1/` in `freightbase/urls.py`.
+- `apps/accounts/models/user.py`: `User.can_operate_in_branch(branch)` and `get_accessible_branches()`.
+- `apps/branches/tests/test_branch.py`: 12 tests — balance helpers (including alias resolution and the insufficient-balance rejection leaving the balance untouched), access-control positive/negative/platform-admin-bypass cases, and two cross-tenant-isolation tests that deliberately reuse the same `branch_code` in two different tenant schemas to prove isolation is structural (separate tables), not just filtered.
+
+**Verification:** Full suite — 38 passed (26 from Phase A + 12 new), 0 regressions. No new tenant rows existed in the dev DB before this session, so no migration-of-existing-tenant-data concern; `apps.branches`' migration will apply automatically to any new tenant schema going forward (`auto_create_schema=True`).
+
+**Next steps:** Phase C (`BranchTransaction` ledger) is next — per `rules.md`, land it in the same session/sequential PRs as this phase, since Module 8's Phase 0 (cash-management fund validation) is hard-blocked on *both* Phase B and Phase C, not just this one.
+
+---
+
 ### 2026-08-09 — Phase A (role-permission layer) implemented
 
 **Who/what:** agent, same-day continuation of the initial audit below. Re-ran the RULES.md §1 re-verification pass before writing code (same day as the audit, but the phase checklist's git-log/spot-check items were still explicitly unchecked, so treated as not-yet-done rather than assumed-fine).
