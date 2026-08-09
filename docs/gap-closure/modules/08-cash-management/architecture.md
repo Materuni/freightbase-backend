@@ -16,11 +16,11 @@
 
 | Model | Key fields | FKs to other apps |
 |---|---|---|
-| `CashRequest` | amount_requested, amount_approved, amount_paid, payment_status, approval_status, `branch` *(new)*, `vehicle` *(new)*, is_office_request/is_file_request/is_transportation_request/is_iou_request *(new flags)*, content_type/object_id generic link *(new)* | `Branch` (Module 1), `trip` (Module 4), `clearance_file` (Module 3), `service_provider` |
-| `CashSystemConfiguration` *(new)* | approval_levels, first/second-level approver role + max amount, payment_processor_role, default_currency — tenant-scoped singleton | references Module 1 role archetypes |
-| `RequestApproval` *(new)* | request FK, level, approver, status, notes, timestamp | `CashRequest`, `User` |
-| `ContainerDepositStatusHistory` *(new)* | deposit FK, from_status, to_status, changed_by, timestamp | `ContainerDeposit` |
-| `DepositRollOver` *(new)* | deposit FK, rolled_to (new deposit or period), reason | `ContainerDeposit` |
+| `CashRequest` | amount_requested, amount_approved, amount_paid, payment_status, approval_status, `required_approval_levels` *(Phase A snapshot)*, `branch` *(Phase 0)*, `vehicle` *(Phase 0)*, is_office_request/is_file_request/is_transportation_request/is_iou_request *(Phase 0 flags)* | `Branch` (Module 1), `trip` (Module 4), `clearance_file` (Module 3), `service_provider`; referenced *from* `BranchTransaction.source` (Module 1's generic link), not the other way — `CashRequest` itself carries no generic FK |
+| `CashSystemConfiguration` *(Phase A)* | approval_levels (1 or 2), first/second-level approver role (genuinely enforced against Module 1's role/archetype vocabulary — see `memory.md`'s 2026-08-09 finding: Thosmamis's equivalent fields are stored but never actually checked) + max amount per level, default_currency — tenant-scoped singleton. No `payment_processor_role` — Phase 0 already fixed that rule with the business, and Thosmamis's own field was equally decorative. | references Module 1 role archetypes |
+| `RequestApproval` *(Phase A)* | cash_request FK, level, approver, status, approved_amount, notes, timestamp | `CashRequest`, `User` |
+| `ContainerDepositStatusHistory` *(Phase C)* | container_deposit FK, from_status, to_status, changed_by, notes, timestamp — written only by `ContainerDeposit.set_status()` (see §3's rollover data flow for why `deposit_status` isn't directly writable anymore) | `ContainerDeposit` |
+| `DepositRollOver` *(Phase C)* | container_deposit FK, `clearance_file` FK, reason, created_by — matches Thosmamis's actual working model exactly (corrected from this doc's original looser "rolled_to (new deposit or period)" description, which didn't match the real reference implementation) | `ContainerDeposit`, `operations.ClearanceFile` |
 
 ## 3. Data flow maps
 
@@ -38,11 +38,23 @@
 
 ### Multi-level approval — request an approval action at a given level
 
-- **Source**: `POST /api/v1/cash-requests/<id>/approve/` (approver acts on their level)
-- **Used by / read by**: `CashSystemConfiguration` (how many levels this tenant requires, which role/max-amount applies to each level); existing `RequestApproval` records for this request (to determine which level is next and whether this approver is eligible for it)
-- **Altered by / written to**: A new `RequestApproval` row (level, approver, status=approved, timestamp). If this was the final required level, `CashRequest.approval_status` → `'approved'`; if not, it stays pending at the next level. Rejection at any level sets `CashRequest.approval_status` → `'rejected'` and does not create further approval rows.
-- **Final destination**: `CashRequest.approval_status` gates whether the payment flow (above) can be invoked at all — payment must not be reachable on a request that hasn't cleared every configured approval level.
-- **Tenant isolation check**: `CashSystemConfiguration` lookup must resolve to the requesting tenant's own config row, never a default/global fallback that silently applies the wrong thresholds.
+**Implemented 2026-08-09 (Phase A).**
+
+- **Source**: `POST /api/v1/cash-requests/<id>/approve/` or `/reject/` (approver acts on `CashRequest.next_required_level()`, not a level named in the request — the server determines what's next, closing off a client naming an arbitrary level)
+- **Used by / read by**: `CashSystemConfiguration.get_or_create_default()` (which role is configured for that level); `can_approve_at_level()` (`apps/cash/permissions.py`) checks the acting user's `Membership.role`/`archetype` against it, Owner always eligible; `CashRequest.required_approval_levels` (the creation-time snapshot, not the live config) plus existing `RequestApproval` rows determine which level is next
+- **Altered by / written to**: A new `RequestApproval` row, created (not later mutated) at decision time with `status='approved'`/`'rejected'` already set. If this was the final required level, `CashRequest.approval_status` → `'approved'`, `amount_approved` set. If not, only the `RequestApproval` row is written — `CashRequest.approval_status` stays `'pending'`. Rejection at any level sets `CashRequest.approval_status` → `'rejected'` immediately and no further level can act (`next_required_level()` returns `None` once status isn't `'pending'`).
+- **Final destination**: `CashRequest.approval_status` gates whether `process_payment()` (Phase 0) can be invoked at all — verified by `apps/cash/tests/test_approval.py::test_payment_unreachable_until_all_levels_cleared`.
+- **Tenant isolation check**: Automatic via schema isolation — `apps.cash` is a `TENANT_APPS` entry, so `CashSystemConfiguration.objects`/`CashRequest.objects` only ever see the current tenant schema's own rows; there's no cross-tenant config row to accidentally read.
+
+### Container deposit rollover — apply a deposit toward a different clearance file
+
+**Implemented 2026-08-09 (Phase C).**
+
+- **Source**: `POST /api/v1/container-deposits/<id>/rollover/` (`ContainerDepositViewSet.rollover`), naming the target `clearance_file`
+- **Used by / read by**: `ContainerDeposit.roll_over()` reads the deposit's current `deposit_status` (to record it as `from_status`)
+- **Altered by / written to**: 1. A `ContainerDepositStatusHistory` row (`from_status`=previous, `to_status='rolled_over'`) — via `set_status()`, the single choke point every status change goes through (see §2's note: `deposit_status` is no longer directly writable via `PATCH`, closing a gap where a direct edit could change status with no audit row at all — `apps/cash/tests/test_deposit.py::test_direct_patch_cannot_change_deposit_status` proves this). 2. `ContainerDeposit.deposit_status` → `'rolled_over'`. 3. A `DepositRollOver` row linking the deposit to `clearance_file`.
+- **Final destination**: `DepositRollOver` records are how a clearance file's true cost basis includes deposits paid under a different, earlier file — read by whatever billing/reporting eventually reconciles a clearance file's full cost (not yet built elsewhere in this codebase).
+- **Tenant isolation check**: Automatic via schema isolation — both `ContainerDeposit` and `operations.ClearanceFile` are tenant-scoped apps, so a `clearance_file` ID from another tenant simply won't resolve in the current schema (`Filter(pk=...).first()` returns `None` → 404, not a silent cross-tenant link).
 
 ## 4. Multi-tenancy considerations
 

@@ -19,16 +19,16 @@
 - [x] Tests: payment rejected when branch balance is insufficient (including the concurrency case — two concurrent payment attempts against the same branch shouldn't both succeed past the balance), branch balance correctly debited on success, transaction charges included in the debit, cross-tenant isolation for branch balances specifically — `apps/cash/tests/test_payment.py`, 13 tests including a real multi-threaded concurrency test.
 
 ## Phase A — Multi-level approval (P0)
-**Status:** not started
+**Status:** complete (2026-08-09)
 **Depends on:** Module 1 Phase A (role layer) for approver-role checks; can proceed in parallel with Phase 0 since it doesn't touch balances directly, but payment (Phase 0) must not be reachable until a request has cleared this phase's approval chain
 
-- [ ] `CashSystemConfiguration` model (tenant-scoped singleton): approval_levels, approver roles/max-amounts per level, payment_processor_role, default_currency
-- [ ] Seed a default config row on tenant provisioning (extend `provision_tenant`/`seed_demo`)
-- [ ] `RequestApproval` model: per-level approval record (level, approver, status, notes, timestamp)
-- [ ] Rework `CashRequestViewSet.approve` from a single flat check into a level-aware action reading from `CashSystemConfiguration` — this **replaces** the current `_is_admin(request)` gate, not just adds to it
-- [ ] `by-approver` list view (an approver's pending queue)
-- [ ] Snapshot the required level count on the request at creation time (see `design.md` §5 edge case — reconfiguration mid-flight shouldn't retroactively change in-flight requests)
-- [ ] Tests: multi-level approval respecting configured thresholds and roles; single-level tenants still work unchanged (don't regress the simple case); reconfiguration mid-flight doesn't affect in-flight requests
+- [x] `CashSystemConfiguration` model (tenant-scoped singleton): approval_levels, approver roles/max-amounts per level, payment_processor_role, default_currency — **no `payment_processor_role`**: dropped, see `memory.md`'s 2026-08-09 finding (Thosmamis's own field is vestigial, and Phase 0 already fixed payment eligibility as a business rule, not a config value). Per-level approver role is genuinely enforced here, unlike Thosmamis's equivalent.
+- [x] Seed a default config row on tenant provisioning (extend `provision_tenant`/`seed_demo`) — added to `provision_tenant.py`; also lazily guaranteed via `CashSystemConfiguration.get_or_create_default()` so a config row always exists regardless of provisioning path.
+- [x] `RequestApproval` model: per-level approval record (level, approver, status, notes, timestamp) — created at decision time (not a pre-existing Pending placeholder later mutated, unlike Thosmamis — see `memory.md`).
+- [x] Rework `CashRequestViewSet.approve` from a single flat check into a level-aware action reading from `CashSystemConfiguration` — this **replaces** the current `_is_admin(request)` gate, not just adds to it — done; `reject` reworked identically.
+- [x] `by-approver` list view (an approver's pending queue) — `GET /cash-requests/by-approver/`.
+- [x] Snapshot the required level count on the request at creation time (see `design.md` §5 edge case — reconfiguration mid-flight shouldn't retroactively change in-flight requests) — `CashRequest.required_approval_levels`, set in `save()` on creation from the amount + config at that moment.
+- [x] Tests: multi-level approval respecting configured thresholds and roles; single-level tenants still work unchanged (don't regress the simple case); reconfiguration mid-flight doesn't affect in-flight requests — `apps/cash/tests/test_approval.py`, 11 tests, including the reconfiguration-snapshot test and a payment-gated-on-full-approval test.
 
 ## Phase B — Payments & bulk operations
 **Status:** not started
@@ -40,12 +40,12 @@
 - [ ] Tests: bulk payment totals correctness, validation rejects invalid payment attempts, bulk batch is all-or-nothing under a mid-batch failure
 
 ## Phase C — Deposit depth
-**Status:** not started
+**Status:** complete (2026-08-09)
 **Depends on:** nothing above — can be picked up independently/in parallel by a second developer
 
-- [ ] `ContainerDepositStatusHistory` for audit trail
-- [ ] `DepositRollOver` model
-- [ ] Tests: deposit status history correctness, rollover flow
+- [x] `ContainerDepositStatusHistory` for audit trail — genuinely trustworthy, not decorative: `deposit_status` was writable directly via `PATCH /container-deposits/<id>/` before this phase, which would have let a status change bypass history logging entirely. Made it read-only on the serializer; the only paths that can change it now (`set_status`/`mark_refunded`/`roll_over`) all log a history row. See `memory.md`.
+- [x] `DepositRollOver` model — `container_deposit` → `clearance_file`, matching Thosmamis's actual working model (this doc originally described it more loosely as "new deposit or period" — corrected, see `architecture.md`).
+- [x] Tests: deposit status history correctness, rollover flow — `apps/cash/tests/test_deposit.py`, 7 tests, including one proving the direct-PATCH bypass is actually closed.
 
 ---
 

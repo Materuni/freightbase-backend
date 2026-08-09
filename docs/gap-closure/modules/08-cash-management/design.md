@@ -55,6 +55,13 @@ Invalid transitions and their rejection behavior:
 - The `BranchTransaction` created is linked back to the `CashRequest` via the generic `source` relation added to Module 1's model this same session (see Module 1's `memory.md` Phase C addendum) — `source_content_type`/`source_object_id`, not a direct FK, so Module 1 doesn't have to import `apps.cash`.
 - `InsufficientBalance` (Module 1's exception) now carries `.available`/`.required` from the locked read that raised it, so `CashRequestViewSet.pay` can build the `error_code`/`available_amount`/`max_payable_amount` response without a second, potentially-stale query.
 
+## 3b. Phase A implementation (2026-08-09)
+
+- `RequestApproval` rows are created at decision time (status already `approved`/`rejected`), not created `Pending` and mutated later like Thosmamis's version — simpler, and there's no intermediate state a single HTTP call needs to represent.
+- `CashRequest.next_required_level()` is the single source of truth for "what needs deciding next" — both `approve`/`reject` and the `by-approver` queue call it, so there's exactly one place that logic can go wrong, not two that could drift apart.
+- `can_approve_at_level(request, config, level)` (`apps/cash/permissions.py`) is genuinely enforced against `CashSystemConfiguration`'s per-level role — see `memory.md`'s 2026-08-09 finding for why this specifically corrects rather than ports Thosmamis's behavior.
+- `approve()`/`reject()` model methods (used directly by `seed_demo` and tests) are thin wrappers over `record_approval_decision()` that resolve `next_required_level()` themselves — so existing single-level call sites (`cr.approve(user, amount=...)`) kept working unchanged through this rework, and also now work correctly for two-level tenants if called once per level.
+
 ## 4. Permission matrix
 
 | Action | Owner/Admin | Configured approver (level N) | Payment processor role | Regular staff | Other tenant |

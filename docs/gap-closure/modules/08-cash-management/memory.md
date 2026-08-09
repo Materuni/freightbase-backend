@@ -4,6 +4,67 @@
 
 ---
 
+### 2026-08-09 — Phase C (deposit depth) implemented
+
+**Who/what:** agent, same session, picked up after Phase A (Phase C has no dependency on Phase A/0, so this was just next in the doc, not blocked-then-unblocked).
+
+**What was found while re-reading `apps/cash/serializers/container_deposit.py` for this phase:** `deposit_status` was a plain writable field on `ContainerDepositSerializer` — meaning `PATCH /container-deposits/<id>/` could already change it directly, with zero history logging, before this phase existed. Building `ContainerDepositStatusHistory` without closing that would have produced an audit trail with a silent hole in it — logged for the two blessed action endpoints (`refund`, and now `rollover`), completely bypassable via a plain PATCH. Same shape as the Branch-balance issue from Phase B (Module 1): a second, ungated way to reach the same state. Closed it the same way — made `deposit_status` read-only on the serializer, routed every legitimate transition through one method (`ContainerDeposit.set_status()`) that always logs history.
+
+**What was built:**
+- `apps/cash/models/deposit_history.py`: `ContainerDepositStatusHistory`.
+- `apps/cash/models/deposit_rollover.py`: `DepositRollOver` (`container_deposit` → `clearance_file`, matching Thosmamis's real model — this doc's data model table originally described it looser, as "rolled_to (new deposit or period)"; corrected, since that description didn't match any actual working code).
+- `apps/cash/models/container_deposit.py`: `set_status()` (the single choke point, logs history), `mark_refunded()`/`roll_over()` reworked to go through it.
+- `apps/cash/views/container_deposit.py`: new `set_status` (generic transition) and `history` actions; `refund`/`rollover` reworked to pass `changed_by`/notes through; `rollover` now requires a `clearance_file`.
+- `apps/cash/tests/test_deposit.py`: 7 tests — history recorded correctly on `set_status`/`refund`/`rollover`, invalid-status rejection, the direct-PATCH-bypass-is-closed test, history ordering, rollover requires a clearance file.
+
+**Verification:** Full suite — 81 passed (74 from Phases 0+A + 7 new), 0 regressions.
+
+**Next steps:** Module 8's only remaining phase is B (bulk payment + cancellation) — depends on both Phase 0 (real debit) and Phase A (real approval gating), both now in place. This is the last phase before the module's cumulative acceptance criteria (`prd.md` §4) can be fully checked off.
+
+---
+
+### 2026-08-09 — Phase A (multi-level approval) implemented
+
+**Who/what:** agent, same session, immediately following the re-verification finding below.
+
+**What was built:**
+- `apps/cash/models/system_config.py`: `CashSystemConfiguration` (tenant-scoped singleton, no tenant FK needed — schema isolation gives it for free).
+- `apps/cash/models/request_approval.py`: `RequestApproval` (created at decision time, not pre-created Pending).
+- `apps/cash/models/request.py`: `required_approval_levels` (snapshotted in `save()` on creation), `next_required_level()`, `record_approval_decision()`; `approve()`/`reject()` reworked as thin wrappers so existing call sites (`seed_demo.py`, this module's own tests) kept working unchanged.
+- `apps/cash/permissions.py`: `can_approve_at_level()`, `is_eligible_approver()`.
+- `apps/cash/views/request.py`: `approve`/`reject` reworked level-aware (replacing the flat `_is_admin` gate entirely — that helper function is now unused and removed), `by_approver` action added.
+- `apps/cash/views/system_config.py`: `CashSystemConfigurationView` (`GET /cash-config/` any tenant member, `PATCH` Owner/Admin/HOD via `IsOwnerOrHOD`).
+- `apps/tenants/management/commands/provision_tenant.py`: seeds a default `CashSystemConfiguration` row at provisioning time (belt-and-suspenders — `get_or_create_default()` already guarantees one exists lazily regardless).
+- **Fixed a regression from Phase 0**: `seed_demo.py` still called the deleted `cr.record_payment(...)`. Not caught by the automated suite (`seed_demo` isn't test-covered) — caught by re-reading the file while touching `apps/cash` again for Phase A. Replaced with `process_payment()`, and added a demo `Branch` + `BranchAuthorization` to the seed data since none existed before Phase 0 either. Worth remembering: a deleted model method can break call sites the test suite doesn't reach, and management commands are exactly that blind spot.
+- `apps/cash/tests/test_approval.py`: 11 tests — single-level regression guard, two-level in-order enforcement, wrong-role denial at each level, reject-halts-chain, threshold-based level count, Owner-always-eligible, the mid-flight-reconfiguration snapshot test, payment-gated-on-full-approval, by-approver queue correctness, config view permission split.
+
+**Decisions made this phase** (beyond the two already recorded in the re-verification finding — per-level roles now genuinely enforced, `payment_processor_role` dropped):
+- **`RequestApproval` created at decision time**, not as a `Pending` placeholder mutated later. Thosmamis's `create_approval_step()` → `.approve()`/`.reject()` two-step existed partly for its own broken multi-field views' sake; a single HTTP call naturally produces one completed decision, so there's no intermediate state worth representing as a separate row.
+- **`next_required_level()` as the single source of truth**, called by both the approve/reject actions and the by-approver queue — avoids two independently-maintained "what's next" computations drifting apart.
+
+**Verification:** Full suite — 74 passed (63 from Phase 0 + 11 new), 0 regressions.
+
+**Next steps:** Phase B (bulk payment) now genuinely depends on real approval-gating (this phase) and real fund validation (Phase 0) — both are in place. Phase C (deposit depth) remains fully independent.
+
+---
+
+### 2026-08-09 — Phase A re-verification finding: Thosmamis's multi-level-approval views are broken
+
+**Who/what:** agent, re-verification pass (RULES.md §1) before starting Phase A, continuing the same session as Phase 0.
+
+**What was found — a real, significant one, not a "still accurate" checkbox:** `apps/cash_management/views/request_approval_views.py` and `serializers/request_approval_serializers.py` reference `RequestApproval` fields that don't exist on the actual model (`apps/cash_management/models/request_approval.py`): `delegated_to`, `delegation_reason`, `priority`, `is_required`, `rejection_reason`, `status`, plus `cash_request.title` (no `title` field on `CashRequest` either) and `request_approval.delegate()` (no such method). `RequestApprovalListCreateView.get_queryset()` calls `.select_related('delegated_to')` unconditionally — that alone would raise `FieldError` the instant this endpoint is hit, before any request-specific logic even runs. These views/serializers are dead code: routed (`request-approvals/` is in `urls.py`), admin-registered, fully written — and non-functional. This is exactly the "looks done, isn't" pattern the whole gap-closure program exists to catch, this time inside the *source* system being ported from, not just inside Freightbase.
+
+**What's actually real and usable as reference**, verified by reading it directly rather than trusting the broken views around it:
+- `RequestApproval.approve()`/`.reject()` (model methods) — internally consistent, use only real fields.
+- `SystemConfiguration.get_required_approvals(amount)` — real, used by `can_be_approved_by()`.
+- `CashRequest.can_be_approved_by(user)` → `User.can_approve_requests(system_config, next_approval_level)` — real, working eligibility logic: superuser/MD always eligible; single-level config → Head-of-Finance only; two-level config → level 1 = any HOD, level 2 = Head-of-Finance only.
+
+**A second finding inside that working logic**: `SystemConfiguration.first_level_approver_role`/`second_level_approver_role` (free-text fields, e.g. `'HOD'`/`'MD'`) are stored, serialized, and shown in `get_approval_workflow()`'s descriptive text — but **never actually consulted** by `can_approve_requests()`, which hardcodes "level 1 = any HOD, level 2 = Head-of-Finance" regardless of what those fields say. They're decorative, not enforced, in the live system.
+
+**Decision:** Freightbase's `CashSystemConfiguration` will make the per-level approver role **genuinely enforced**, not decorative — this is exactly what `rules.md` already called "the clearest case in the whole gap-closure program of 'port this as configurable, don't hardcode it,'" and it turns out Thosmamis's own version never delivered on that despite having the fields for it. Not a divergence from what was promised — the fulfillment of it. `approval_levels` (1 or 2) stays a straight port of Thosmamis's real, working scope (not a fully generic N-level system, since that's genuinely all Thosmamis ever built and enforced). `payment_processor_role` is dropped from the config entirely: Phase 0 already implements a fixed, business-confirmed payment-eligibility rule (Owner/bank-preferred-only, Finance/any), and Thosmamis's own `payment_processor_role` field was equally vestigial (stored, never read by `can_process_payments()`) — porting a second unused field would just be adding more decoration.
+
+---
+
 ### 2026-08-09 — Phase 0 (branch-backed fund validation) implemented
 
 **Who/what:** agent, same session as the re-verification pass below (which happened first — see that entry for the git-log check, dependency confirmation, and the two doc corrections it produced).

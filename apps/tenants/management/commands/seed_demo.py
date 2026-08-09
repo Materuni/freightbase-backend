@@ -33,6 +33,7 @@ class Command(BaseCommand):
         from apps.finance.models import Invoice, Payment
         from apps.fuel.models import FuelProvider, FuelStation, FuelOrder
         from apps.bond.models import BondAccount, InBondFile, ChassisUnit, ExBondFile, BondExtension
+        from apps.branches.models import Branch, BranchAuthorization
         from apps.cash.models import RequestCategory, ServiceProvider, ShippingLine, CashRequest, ContainerDeposit
         from apps.letters.models import Organization, Address, LetterCategory, Letter
         from apps.notifications.services import notify
@@ -46,6 +47,7 @@ class Command(BaseCommand):
             for M in (
                 ChassisUnit, ExBondFile, BondExtension, InBondFile, BondAccount,
                 ContainerDeposit, CashRequest, ShippingLine, ServiceProvider, RequestCategory,
+                BranchAuthorization, Branch,
                 Letter, Address, LetterCategory, Organization,
                 ClearanceStatusEvent, Payment, Invoice, FuelOrder, FuelStation, FuelProvider,
                 Trip, ClearanceFile, ClearanceStage, ClearanceWorkflowType, Driver, Vehicle, Client,
@@ -191,6 +193,13 @@ class Command(BaseCommand):
                     inbond_file=ibf, pad_number=f"PAD{random.randint(1000,9999)}",
                     number_of_units=ibf.number_of_units, released_date=dt(random.randint(1, 30)))
 
+        # ── Branches ─────────────────────────────────────────────────────
+        head_office = Branch.objects.create(
+            name="Head Office", branch_code="HQ", is_head_office=True, manager=owner,
+            balance_tzs=Decimal("20000000"), balance_usd=Decimal("5000"),
+        )
+        BranchAuthorization.objects.create(branch=head_office, user=owner)
+
         # ── Cash ─────────────────────────────────────────────────────────
         cash_categories = [RequestCategory.objects.create(name=n) for n in
                            ["Fuel", "Tolls", "Repairs", "Office Supplies", "Port Charges"]]
@@ -201,16 +210,20 @@ class Command(BaseCommand):
         for i in range(25):
             amt = Decimal(random.randint(2, 50)) * 10000
             st = random.choice(["pending", "approved", "approved", "rejected"])
+            pm = random.choice(["cash", "bank", "mobile"])
             cr = CashRequest.objects.create(
                 description=random.choice(["Fuel for trip", "Vehicle repair", "Port handling fee", "Toll charges", "Office supplies"]),
                 category=random.choice(cash_categories), service_provider=random.choice(cash_providers),
                 currency="TZS", amount_requested=amt, urgency=random.choice(["normal", "normal", "urgent"]),
-                preferred_payment_method=random.choice(["cash", "bank", "mobile"]), requested_by=owner,
+                preferred_payment_method=pm, requested_by=owner,
             )
             if st == "approved":
                 cr.approve(owner, amount=amt)
-                if random.random() < 0.7:
-                    cr.record_payment(amt if random.random() < 0.6 else amt / 2)
+                if random.random() < 0.7 and head_office.has_sufficient_balance("TZS", amt):
+                    cr.process_payment(
+                        processed_by=owner, branch=head_office, payment_method=pm,
+                        amount=amt if random.random() < 0.6 else amt / 2,
+                    )
             elif st == "rejected":
                 cr.reject(owner, notes="Not within budget")
 

@@ -10,16 +10,9 @@ from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
 from apps.branches.exceptions import InsufficientBalance
 from apps.branches.models import Branch
-from apps.cash.models import CashRequest
-from apps.cash.permissions import can_process_payment
+from apps.cash.models import CashRequest, CashSystemConfiguration
+from apps.cash.permissions import can_process_payment, can_approve_at_level, is_eligible_approver
 from apps.cash.serializers import CashRequestSerializer
-
-
-def _is_admin(request):
-    from apps.accounts.models import Membership
-    return Membership.objects.filter(
-        user=request.user, tenant=request.tenant, role__in=["owner", "admin"], status="active"
-    ).exists()
 
 
 class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
@@ -34,20 +27,52 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
-        if not _is_admin(request):
-            return Response({"detail": "Only owners/admins can approve cash requests."}, status=403)
+        """Decide the request's current pending level. Level-aware: a
+        two-level config needs this called once per level, in order — this
+        replaces the old flat owner/admin-only gate entirely (design.md §1)."""
         cr = self.get_object()
+        level = cr.next_required_level()
+        if level is None:
+            return Response({"detail": "This request is not pending approval."}, status=400)
+
+        config = CashSystemConfiguration.get_or_create_default()
+        if not can_approve_at_level(request, config, level):
+            return Response({"detail": f"You are not eligible to approve at level {level}."}, status=403)
+
         amount = request.data.get("amount_approved")
-        cr.approve(request.user, amount=amount, notes=request.data.get("notes", ""))
+        cr.record_approval_decision(
+            level=level, decided_by=request.user, status="approved",
+            approved_amount=amount, notes=request.data.get("notes", ""),
+        )
         return Response(CashRequestSerializer(cr).data)
 
     @action(detail=True, methods=["post"])
     def reject(self, request, pk=None):
-        if not _is_admin(request):
-            return Response({"detail": "Only owners/admins can reject cash requests."}, status=403)
+        """Reject at the current pending level — halts the chain immediately,
+        regardless of how many levels remained (design.md §3)."""
         cr = self.get_object()
-        cr.reject(request.user, notes=request.data.get("notes", ""))
+        level = cr.next_required_level()
+        if level is None:
+            return Response({"detail": "This request is not pending approval."}, status=400)
+
+        config = CashSystemConfiguration.get_or_create_default()
+        if not can_approve_at_level(request, config, level):
+            return Response({"detail": f"You are not eligible to reject at level {level}."}, status=403)
+
+        cr.record_approval_decision(level=level, decided_by=request.user, status="rejected", notes=request.data.get("notes", ""))
         return Response(CashRequestSerializer(cr).data)
+
+    @action(detail=False, methods=["get"], url_path="by-approver")
+    def by_approver(self, request):
+        """The current user's pending approval queue: every request whose
+        next required level this user is eligible to decide."""
+        config = CashSystemConfiguration.get_or_create_default()
+        if not is_eligible_approver(request, config):
+            return Response([])
+
+        pending = self.get_queryset().filter(approval_status="pending")
+        queue = [cr for cr in pending if can_approve_at_level(request, config, cr.next_required_level())]
+        return Response(CashRequestSerializer(queue, many=True).data)
 
     @action(detail=True, methods=["post"])
     def pay(self, request, pk=None):

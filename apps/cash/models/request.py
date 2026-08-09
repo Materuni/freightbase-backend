@@ -52,6 +52,12 @@ class CashRequest(StatusModel):
     approved_at = models.DateTimeField(null=True, blank=True)
     approval_notes = models.TextField(blank=True)
 
+    # Snapshotted from CashSystemConfiguration at creation time (via amount_requested),
+    # never recomputed afterward — so a tenant reconfiguring approval_levels
+    # mid-flight doesn't retroactively change how many approvals an
+    # already-in-progress request needs. See design.md §5's edge case.
+    required_approval_levels = models.PositiveSmallIntegerField(default=1)
+
     # Set only by process_payment() — the branch that actually paid this
     # request. Null until paid. Unlike Thosmamis (which auto-picks the
     # payer's "first authorized branch"), the branch is chosen explicitly by
@@ -65,20 +71,62 @@ class CashRequest(StatusModel):
     def __str__(self):
         return self.request_number
 
-    def approve(self, user, *, amount=None, notes=""):
-        self.approval_status = "approved"
-        self.approved_by = user
+    def next_required_level(self):
+        """Which approval level needs a decision next, or None if this
+        request isn't awaiting one (already approved/rejected)."""
+        if self.approval_status != "pending":
+            return None
+        decided = set(self.approvals.values_list("level", flat=True))
+        for level in range(1, self.required_approval_levels + 1):
+            if level not in decided:
+                return level
+        return None
+
+    def record_approval_decision(self, *, level, decided_by, status, approved_amount=None, notes=""):
+        """The level-aware core of approve/reject: create the RequestApproval
+        row for `level`, then advance to the next level or finalize
+        approval_status. A rejection at any level halts the chain
+        immediately (design.md §3) — it never creates further levels."""
+        if level != self.next_required_level():
+            raise ValueError(f"Level {level} is not the next required approval level for this request.")
+
+        from .request_approval import RequestApproval
+        RequestApproval.objects.create(
+            cash_request=self, level=level, approver=decided_by, status=status,
+            approved_amount=approved_amount, notes=notes,
+        )
+
+        if status == "rejected":
+            self.approval_status = "rejected"
+        elif level >= self.required_approval_levels:
+            self.approval_status = "approved"
+            self.amount_approved = approved_amount if approved_amount is not None else self.amount_requested
+        else:
+            # More levels remain — overall status stays 'pending'; this
+            # level's own record lives on RequestApproval, nothing on
+            # CashRequest itself needs to change yet.
+            return self
+
+        self.approved_by = decided_by
         self.approved_at = timezone.now()
-        self.amount_approved = amount if amount is not None else self.amount_requested
         self.approval_notes = notes
         self.save(update_fields=["approval_status", "approved_by", "approved_at", "amount_approved", "approval_notes", "updated_at"])
+        return self
+
+    def approve(self, user, *, amount=None, notes=""):
+        """Convenience wrapper: decide at whichever level is next. Correct
+        for both single-level tenants (always level 1) and two-level ones
+        (called once per level, in order)."""
+        level = self.next_required_level()
+        if level is None:
+            raise ValueError("This request is not pending approval.")
+        return self.record_approval_decision(level=level, decided_by=user, status="approved", approved_amount=amount, notes=notes)
 
     def reject(self, user, *, notes=""):
-        self.approval_status = "rejected"
-        self.approved_by = user
-        self.approved_at = timezone.now()
-        self.approval_notes = notes
-        self.save(update_fields=["approval_status", "approved_by", "approved_at", "approval_notes", "updated_at"])
+        level = self.next_required_level()
+        if level is None:
+            raise ValueError("This request is not pending approval.")
+        return self.record_approval_decision(level=level, decided_by=user, status="rejected", notes=notes)
 
     def process_payment(self, *, processed_by, branch, payment_method=None, amount=None, transaction_charges=None, notes=""):
         """Pay this request from `branch`, debiting real money.
@@ -162,6 +210,10 @@ class CashRequest(StatusModel):
         return f"{prefix}{seq:04d}"
 
     def save(self, *args, **kwargs):
+        if self._state.adding:
+            from .system_config import CashSystemConfiguration
+            config = CashSystemConfiguration.get_or_create_default()
+            self.required_approval_levels = config.required_levels_for(self.amount_requested)
         if not self.request_number:
             year = date.today().year
             for _ in range(5):

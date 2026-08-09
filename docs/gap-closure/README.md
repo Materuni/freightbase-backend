@@ -68,7 +68,7 @@ Don't start writing implementation code against a flat-file module without first
 | 5 | Finance (Payroll) | 🔴 Not started | _unassigned_ | [modules/05-finance-payroll.md](modules/05-finance-payroll.md) |
 | 6 | Fuel Management | 🟡 Partial | _unassigned_ | [modules/06-fuel-management.md](modules/06-fuel-management.md) |
 | 7 | Bond | 🟢 Near-complete | _unassigned_ | [modules/07-bond.md](modules/07-bond.md) |
-| 8 | Cash Management | 🟡 Partial — 🟢 CRUD + Phase 0 (branch-backed fund validation) done, 🔴 multi-level approval/bulk-pay/deposit-depth (Phases A–C) not started | _unassigned_ | [modules/08-cash-management/](modules/08-cash-management/phases.md) |
+| 8 | Cash Management | 🟡 Partial — 🟢 CRUD + Phases 0/A/C (fund validation, multi-level approval, deposit depth) done, 🔴 bulk-pay (Phase B) not started | _unassigned_ | [modules/08-cash-management/](modules/08-cash-management/phases.md) |
 | 9 | Letters | 🟢 Near-complete | _unassigned_ | [modules/09-letters.md](modules/09-letters.md) |
 | 10 | Notifications | 🟡 Partial, weaker | _unassigned_ | [modules/10-notifications.md](modules/10-notifications.md) |
 | 11 | Documents | 🟡 Present, thinner | _unassigned_ | [modules/11-documents.md](modules/11-documents.md) |
