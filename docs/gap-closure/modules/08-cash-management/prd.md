@@ -1,7 +1,7 @@
 # Module 8: Cash Management — PRD
 
-**Status:** 🟢 CRUD/approval-shell near-complete, but the module's actual core function — validating and moving real money — does not exist yet.
-**Last verified against live code:** 2026-08-09, deep audit pass (models + views + the actual payment code path read in both repos)
+**Status:** 🟡 Phase 0 (branch-backed fund validation — the module's actual core function) complete; multi-level approval (Phase A), payments/bulk (Phase B), deposit depth (Phase C) not started.
+**Last verified against live code:** 2026-08-09, deep audit pass (models + views + the actual payment code path read in both repos); Phase 0 implemented and re-verified same day
 
 ## 1. Why this module matters
 
@@ -45,7 +45,7 @@ No branch FK. No balance check. No debit. A cash request can be marked "paid" to
 
 ## 4. Acceptance criteria
 
-- [ ] A cash request cannot be marked paid without a verified, sufficient branch balance, and that branch's balance is correctly and atomically debited when it is — this is the module's core function and the first thing to verify, before approval-chain or reporting polish.
+- [x] A cash request cannot be marked paid without a verified, sufficient branch balance, and that branch's balance is correctly and atomically debited when it is — this is the module's core function and the first thing to verify, before approval-chain or reporting polish. (Phase 0, 2026-08-09)
 - [ ] Two tenants with different approval-level configurations both enforce their own rules correctly from the same codebase, and existing single-approver behavior still works for tenants that don't need multi-level.
 - [ ] A cash request's full approval trail (who approved what level, when) is auditable.
 - [ ] Bulk payment and its cancellation both work and are covered by tests.

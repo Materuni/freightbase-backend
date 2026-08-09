@@ -4,6 +4,18 @@
 
 ---
 
+### 2026-08-09 — Phase C addendum: `expense`/`external_payment` + generic source link (discovered while starting Module 8 Phase 0)
+
+**Who/what:** agent, continuing straight into Module 8's Phase 0 re-verification pass, which requires reusing this module's `BranchTransaction`/`Branch.update_balance()` for cash-request payments per Module 8's own `design.md` §6.
+
+**What was found:** Thosmamis's `BranchTransaction` has a generic `content_type`/`object_id` relation I deliberately dropped during Phase C, on the assumption it was only ever used for the Branch-to-Branch self-reference (which I replaced with an explicit `destination_branch` FK — that call still stands, it's a real simplification for that specific case). Reading Module 8's actual payment code revealed the *real* reason Thosmamis keeps a generic relation on this model: `expense`/`external_payment` transactions need to link back to whatever non-Module-1 record initiated them (a `CashRequest` today; Module 8's own `design.md` §6 already flags Module 5's payroll/loan disbursements as a near-future second consumer of the identical shape). A direct FK from `BranchTransaction` to `CashRequest` would point this foundation module's model at a later module's model — backwards. A generic relation is the correct tool here, not the mistake I took it for during Phase C.
+
+**What was built:** `BranchTransaction.TRANSACTION_TYPES` gained `expense`/`external_payment` (created directly `Active`/`Approved` — unlike deposit/transfer, there's no second Pending-approval state to model, since the initiating module's own approval chain already gated the action before payment was attempted). Added `source_content_type`/`source_object_id`/`source` (generic FK) — migration `0003_branchtransaction_source_content_type_and_more`. `object_id` is a `CharField`, not `PositiveIntegerField`, since consumer models (e.g. `CashRequest`) use UUID primary keys.
+
+**Verification:** `apps/branches` suite still 24/24 after the change — purely additive, nothing existing depended on the absence of these fields.
+
+---
+
 ### 2026-08-09 — Phase C (BranchTransaction ledger) implemented
 
 **Who/what:** agent, same continuous session as Phases A and B.

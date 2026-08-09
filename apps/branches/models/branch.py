@@ -101,7 +101,8 @@ class Branch(StatusModel):
         if operation == "subtract":
             if current_balance < amount:
                 raise InsufficientBalance(
-                    f"Insufficient {currency} balance. Current: {current_balance}, Required: {amount}"
+                    f"Insufficient {currency} balance. Current: {current_balance}, Required: {amount}",
+                    available=current_balance, required=amount,
                 )
             new_balance = current_balance - amount
         else:

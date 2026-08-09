@@ -3,20 +3,20 @@
 ## Verification checklist (completed before Phase 0 — see RULES.md §1)
 
 - [x] Deep audit pass 2026-08-09: models + views + the actual payment code path read directly in both repos
-- [ ] Re-check `git log` for both repos before Phase 0 actually starts, if implementation begins more than ~2 weeks after 2026-08-09
-- [ ] Confirm Module 1 Phase B/C (Branch model + ledger) has actually landed — check its `memory.md`, not just its tracker cell — before starting Phase 0 here
-- [ ] Spot-check 2–3 files against this doc's claims before writing code
+- [x] Re-check `git log` for both repos before Phase 0 actually starts, if implementation begins more than ~2 weeks after 2026-08-09 — same-day start; re-checked anyway, no commits touching `apps/cash_management` or `apps/cash` since the audit.
+- [x] Confirm Module 1 Phase B/C (Branch model + ledger) has actually landed — check its `memory.md`, not just its tracker cell — before starting Phase 0 here — confirmed via Module 1's `memory.md`: Phases A/B/C landed, 50 tests, committed.
+- [x] Spot-check 2–3 files against this doc's claims before writing code — read Thosmamis's actual payment path in full (`CashRequestPaymentView`, `CashRequest.process_payment`, `apps/accounts/mixins.py`'s `create_branch_transaction`/`_create_payment_transaction`). Found this doc's own claim about `select_for_update` in Thosmamis's payment path was wrong — see `memory.md` and the correction now in `architecture.md`.
 - [x] Logged in `memory.md`
 
 ## Phase 0 — Branch-backed fund validation (P0, do before everything else in this module)
-**Status:** not started
+**Status:** complete (2026-08-09)
 **Depends on:** Module 1 Phase B (Branch model) and Phase C (BranchTransaction ledger) — hard blocker, do not start until both have cleared their exit criteria
 
-- [ ] Add `branch` FK to `CashRequest` (which branch this expense is paid from)
-- [ ] Add `vehicle` FK, and `is_office_request`/`is_file_request`/`is_transportation_request`/`is_iou_request` classification flags
-- [ ] Rework `record_payment` (or introduce a dedicated `process_payment` matching Thosmamis's naming) to: re-validate the paying branch's balance immediately before debiting (inside the lock, not from a stale read), compute the debit as amount + transaction charges, reject with a structured insufficient-funds response (`error_code`/`available_amount`/`max_payable_amount`), and debit the branch through Module 1's `BranchTransaction` ledger on success
-- [ ] Port the role-based payment-method rule (MD can only pay bank-preferred requests) using Module 1 Phase A's role layer — confirm this rule with the business first, see `design.md` §3
-- [ ] Tests: payment rejected when branch balance is insufficient (including the concurrency case — two concurrent payment attempts against the same branch shouldn't both succeed past the balance), branch balance correctly debited on success, transaction charges included in the debit, cross-tenant isolation for branch balances specifically
+- [x] Add `branch` FK to `CashRequest` (which branch this expense is paid from) — set explicitly by `process_payment()`, not auto-picked the way Thosmamis does (see `design.md` §3).
+- [x] Add `vehicle` FK, and `is_office_request`/`is_file_request`/`is_transportation_request`/`is_iou_request` classification flags
+- [x] Rework `record_payment` (or introduce a dedicated `process_payment` matching Thosmamis's naming) to: re-validate the paying branch's balance immediately before debiting (inside the lock, not from a stale read), compute the debit as amount + transaction charges, reject with a structured insufficient-funds response (`error_code`/`available_amount`/`max_payable_amount`), and debit the branch through Module 1's `BranchTransaction` ledger on success — `CashRequest.process_payment()`, replacing the old `record_payment()` entirely (deleted, not deprecated — it never checked anything and keeping it around would just be a second, still-broken way to mark a request paid). Genuinely locked this time (`select_for_update` via `Branch.update_balance()`), unlike Thosmamis's own unlocked version — see `memory.md`.
+- [x] Port the role-based payment-method rule (MD can only pay bank-preferred requests) using Module 1 Phase A's role layer — confirm this rule with the business first, see `design.md` §3 — confirmed with the business: yes, port it, mapped to Freightbase's `owner` role. `apps/cash/permissions.py::can_process_payment`.
+- [x] Tests: payment rejected when branch balance is insufficient (including the concurrency case — two concurrent payment attempts against the same branch shouldn't both succeed past the balance), branch balance correctly debited on success, transaction charges included in the debit, cross-tenant isolation for branch balances specifically — `apps/cash/tests/test_payment.py`, 13 tests including a real multi-threaded concurrency test.
 
 ## Phase A — Multi-level approval (P0)
 **Status:** not started

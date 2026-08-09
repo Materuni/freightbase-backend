@@ -4,6 +4,47 @@
 
 ---
 
+### 2026-08-09 — Phase 0 (branch-backed fund validation) implemented
+
+**Who/what:** agent, same session as the re-verification pass below (which happened first — see that entry for the git-log check, dependency confirmation, and the two doc corrections it produced).
+
+**What was built:**
+- `apps/cash/models/request.py`: `CashRequest.branch`/`vehicle` FKs, `is_office_request`/`is_file_request`/`is_transportation_request`/`is_iou_request` flags, `transaction_charges` field, `process_payment()` (replaces `record_payment()` entirely).
+- `apps/cash/permissions.py`: `can_process_payment()`.
+- `apps/cash/views/request.py`: `pay` action replacing `record_payment`.
+- `apps/cash/serializers/request.py`: new fields exposed, `branch`/`transaction_charges`/etc. read-only (set only by `process_payment()`).
+- Module 1 addendum (see Module 1's `memory.md`): `BranchTransaction` gained `expense`/`external_payment` types and a generic `source` relation, needed for this phase — documented there, not duplicated here.
+- `apps/branches/exceptions.py`: `InsufficientBalance` now carries `.available`/`.required` from the locked read, so the structured error response doesn't need a second query.
+- `apps/cash/tests/test_payment.py`: 13 tests — successful cash/bank payment, transaction-charges-included-in-debit, structured insufficient-funds rejection, Owner-bank-preferred-only (positive + negative), Finance-can-pay-any-method, regular-staff-denied, finance-user-without-branch-authorization-denied (proving the two permission checks are independent), not-approved/already-paid rejection, cross-tenant branch isolation, and one real multi-threaded concurrency test (two cash requests racing to pay from the same branch).
+
+**Decisions made this phase** (beyond the two already recorded in the re-verification entry — branch-lock fix and explicit-branch-not-auto-picked):
+- **`record_payment()` deleted outright, not deprecated.** It never checked anything — keeping it reachable (even marked deprecated) would leave a second, still-broken way to mark a request paid sitting in the codebase. `RULES.md`'s whole premise is that exactly this kind of leftover is how gaps hide.
+- **Generic `source` link on `BranchTransaction`, not a direct FK from Module 1 to `CashRequest`.** Recorded in full in Module 1's `memory.md` — the short version: a foundation module's model must not import a later module's model.
+- **`InsufficientBalance` gained `.available`/`.required` attributes.** Small, backward-compatible addition to Module 1's exception (existing `pytest.raises(InsufficientBalance)` assertions in Module 1's own tests still pass unchanged) — needed so the structured error response can use the *locked* read's numbers, not a second unlocked query that could itself be stale by the time it runs.
+
+**Verification:** Full suite — 63 passed (50 from Module 1 Phases A–C + 13 new), 0 regressions.
+
+**Next steps:** Phase A (multi-level approval) and Phase C (deposit depth) are both independently unblocked now (Phase A only needed Module 1's role layer; Phase C needs nothing above). Phase B (bulk payment) depends on Phase A's `approval_status` gating being real, not just this phase's payment mechanics.
+
+---
+
+### 2026-08-09 — Phase 0 re-verification pass (RULES.md §1) — before any code written
+
+**Who/what:** agent, continuing the same session that just closed Module 1 Phases A/B/C.
+
+**Dependency chain confirmed (RULES.md §1 item 4):** Read Module 1's `memory.md` directly, not its tracker cell. Phase A (role layer): `Membership.archetype`, `User.is_md/is_hod/is_finance/is_head_of_finance(tenant)`, `IsOwnerOrHOD`/`IsFinance`/`IsHeadOfFinance` — landed, 26 tests, committed (`9845748`). Phase B (Branch model): `apps.branches`, `Branch`, `BranchAuthorization`, `can_operate_in_branch`/`get_accessible_branches` — landed, 12 tests. Phase C (BranchTransaction ledger): deposit/transfer creation, Finance-HOD-only locked approval, paired transfer_in — landed, 12 tests including two real concurrent-thread races. Full suite 50/50 at last commit (`22b6531`, branch `code-migrations`). Both hard-blocking dependencies are genuinely satisfied, not just marked done.
+
+**Git log check:** No commits touching `apps/cash_management` (Thosmamis) or `apps/cash` (Freightbase) since the 2026-08-09 audit — nothing to re-read for drift there.
+
+**Spot-check — and a real correction, not just "still accurate":** Read Thosmamis's actual payment path in full: `apps/cash_management/views/cash_request_views.py::CashRequestPaymentView`, `apps/cash_management/models/cash_request.py::process_payment`, and the shared helpers in `apps/accounts/mixins.py` (`create_branch_transaction`, `_verify_sufficient_balance`, `_create_payment_transaction`). Two things this module's own `architecture.md`/`design.md` had wrong, now corrected in both files:
+
+1. **No row lock exists in Thosmamis's live payment path.** The docs claimed `select_for_update`, "same lock pattern as Module 1's transfer approval." The actual code only wraps the debit in `db_transaction.atomic()` (all-or-nothing rollback, not concurrency serialization) — `_verify_sufficient_balance` and the balance write in `_create_payment_transaction` are a plain read-then-write with nothing locking the row in between. This is a genuine latent race in the *source* system (two concurrent payments against the same branch could both pass the sufficiency check against the same stale balance), not a doc typo. `design.md` §6 already said to reuse Module 1's debit helper rather than reimplementing the write — that instruction happens to fix this automatically, since Module 1's helper is lock-safe. Fixing it here rather than filing a follow-up, per `RULES.md` §7.
+2. **`CashRequest.branch` is not a pre-assigned field — it's set to the payer's "first authorized branch" at payment time**, per its own docstring and `get_primary_branch()`'s literal implementation (`self.authorized_branches.filter(status='Active').first()`). Not a deliberate choice, just whichever authorized branch sorts first. Decided to require the branch explicitly on Freightbase's payment request instead (validated via `can_operate_in_branch`) rather than porting the implicit "first branch" behavior — a user managing several branches has no guarantee "first" is the one they mean, and Freightbase has no reason to inherit that ambiguity. See `design.md` §3.
+
+**Resolved:** Asked the user directly whether the MD-bank-preferred-only restriction is a real Kezmak-wide policy. Answer: yes, port it — mapped to Freightbase's `owner` role (Owner may only pay bank-preferred requests; Finance archetype/Cashier-equivalent/platform admin may pay any method). Implemented in Phase 0 below.
+
+---
+
 ### 2026-08-09 — Initial deep audit + centrality finding + 6-file kit built
 
 **Who/what:** agent deep-audit pass (models + views + the actual payment code path, prompted specifically by the user asking "have you realized cash request management controls office/file/trip expenses?"), followed by conversion into the 6-file structure.

@@ -19,7 +19,7 @@ Accounts & Branches is a **shared-schema module** (`apps.accounts` lives in `SHA
 | `Membership` | user, tenant, role (owner/admin/staff/viewer), status | `tenants.Tenant` |
 | `Branch` *(new, Phase B — `apps.branches`)* | name, branch_code, country, balance_tzs/balance_usd/balance_kwacha (fixed set, confirmed with the business 2026-08-09), is_head_office, parent_branch (self FK), manager (`accounts.User` FK) | tenant-scoped |
 | `BranchAuthorization` *(new, Phase B — `apps.branches`)* | branch FK, user (`accounts.User` FK) — replaces the originally-planned `User.authorized_branches` M2M; see §4 | tenant-scoped |
-| `BranchTransaction` *(planned, Phase C)* | branch FK, transaction_type (deposit/transfer_out/transfer_in), currency, amount, status, current_status/previous_status, balance_before, balance_after, description | `Branch` |
+| `BranchTransaction` *(Phase C, extended same day for Module 8)* | branch FK, transaction_type (deposit/transfer_out/transfer_in/expense/external_payment), currency, amount, status, current_status/previous_status, balance_before, balance_after, description, generic `source` (content_type/object_id — links an expense/external_payment back to the module that initiated it, e.g. `cash.CashRequest`) | `Branch`; generic to any app |
 | `Department` / `JobCategory` *(new)* | name, code, category choices; JobCategory FK to Department | tenant-scoped |
 
 ## 3. Data flow maps
