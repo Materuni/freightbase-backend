@@ -27,9 +27,8 @@ class Command(BaseCommand):
         from apps.accounts.models import Membership
         from apps.directory.models import Client
         from apps.fleet.models import Vehicle, Driver
-        from apps.operations.models import (
-            ClearanceFile, Trip, ClearanceWorkflowType, ClearanceStage, ClearanceStatusEvent,
-        )
+        from apps.transportation.models import Trip
+        from apps.clearance.models import ClearanceFile, ClearanceWorkflowType, ClearanceStage, ClearanceStatusEvent
         from apps.finance.models import Invoice, Payment
         from apps.fuel.models import FuelProvider, FuelStation, FuelOrder
         from apps.bond.models import BondAccount, InBondFile, ChassisUnit, ExBondFile, BondExtension

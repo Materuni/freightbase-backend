@@ -24,8 +24,8 @@ class CashRequest(StatusModel):
     description = models.TextField()
     category = models.ForeignKey("cash.RequestCategory", null=True, blank=True, on_delete=models.SET_NULL, related_name="cash_requests")
     service_provider = models.ForeignKey("cash.ServiceProvider", null=True, blank=True, on_delete=models.SET_NULL, related_name="cash_requests")
-    trip = models.ForeignKey("operations.Trip", null=True, blank=True, on_delete=models.SET_NULL, related_name="cash_requests")
-    clearance_file = models.ForeignKey("operations.ClearanceFile", null=True, blank=True, on_delete=models.SET_NULL, related_name="cash_requests")
+    trip = models.ForeignKey("transportation.Trip", null=True, blank=True, on_delete=models.SET_NULL, related_name="cash_requests")
+    clearance_file = models.ForeignKey("clearance.ClearanceFile", null=True, blank=True, on_delete=models.SET_NULL, related_name="cash_requests")
     vehicle = models.ForeignKey("fleet.Vehicle", null=True, blank=True, on_delete=models.SET_NULL, related_name="cash_requests")
 
     # Classification flags, for reporting/dashboard breakdowns (Module 12) —

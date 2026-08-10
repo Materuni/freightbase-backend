@@ -30,7 +30,7 @@ class DocumentSerializer(serializers.ModelSerializer):
 class DocumentUploadSerializer(serializers.ModelSerializer):
     """Accepts a plain (app_label, model_name) pair instead of requiring the
     caller to know a numeric content_type id — the frontend already knows
-    the resource type (e.g. 'operations', 'clearancefile') it's attaching to."""
+    the resource type (e.g. 'clearance', 'clearancefile') it's attaching to."""
 
     app_label = serializers.CharField(write_only=True)
     model_name = serializers.CharField(write_only=True)

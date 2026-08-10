@@ -9,7 +9,7 @@ class FuelOrder(StatusModel):
 
     order_number = models.CharField(max_length=50, unique=True)
     vehicle = models.ForeignKey("fleet.Vehicle", on_delete=models.CASCADE, related_name="fuel_orders")
-    trip = models.ForeignKey("operations.Trip", null=True, blank=True, on_delete=models.SET_NULL, related_name="fuel_orders")
+    trip = models.ForeignKey("transportation.Trip", null=True, blank=True, on_delete=models.SET_NULL, related_name="fuel_orders")
     provider = models.ForeignKey("fuel.FuelProvider", null=True, blank=True, on_delete=models.SET_NULL, related_name="fuel_orders")
     station = models.ForeignKey("fuel.FuelStation", null=True, blank=True, on_delete=models.SET_NULL, related_name="fuel_orders")
     liters_requested = models.DecimalField(max_digits=10, decimal_places=2, default=0)

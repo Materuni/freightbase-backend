@@ -34,7 +34,7 @@ def _vehicles(filters):
 
 
 def _trips(filters):
-    from apps.operations.models import Trip
+    from apps.transportation.models import Trip
     qs = _apply(Trip.objects.select_related("client"), filters, date_field="departure_date", status_field="trip_status")
     headers = ["Reference", "Client", "Origin", "Destination", "Direction", "Departure date", "Trip status"]
     rows = [[t.reference, t.client.name, t.origin, t.destination, t.direction, t.departure_date, t.trip_status] for t in qs]
@@ -42,7 +42,7 @@ def _trips(filters):
 
 
 def _clearance_files(filters):
-    from apps.operations.models import ClearanceFile
+    from apps.clearance.models import ClearanceFile
     qs = _apply(
         ClearanceFile.objects.select_related("client", "workflow_type", "current_stage"),
         filters, date_field="opened_date", status_field="file_status",
@@ -115,13 +115,13 @@ REPORT_TYPES = {
                             {"value": "on_trip", "label": "On Trip"}, {"value": "maintenance", "label": "Maintenance"},
                             {"value": "out_of_service", "label": "Out of Service"}],
     }),
-    "operations.trips": ("Trips", _trips, {
+    "transportation.trips": ("Trips", _trips, {
         "has_date_filter": True,
         "status_options": [{"value": "planned", "label": "Planned"}, {"value": "assigned", "label": "Assigned"},
                             {"value": "in_transit", "label": "In Transit"}, {"value": "delivered", "label": "Delivered"},
                             {"value": "completed", "label": "Completed"}, {"value": "cancelled", "label": "Cancelled"}],
     }),
-    "operations.clearance_files": ("Clearance files", _clearance_files, {
+    "clearance.clearance_files": ("Clearance files", _clearance_files, {
         "has_date_filter": True,
         "status_options": [{"value": "opened", "label": "Opened"}, {"value": "assigned", "label": "Assigned"},
                             {"value": "submitted", "label": "Submitted"}, {"value": "pending", "label": "Pending"},

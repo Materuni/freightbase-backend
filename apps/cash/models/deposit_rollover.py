@@ -15,7 +15,7 @@ class DepositRollOver(TimeStampedModel):
         "cash.ContainerDeposit", on_delete=models.CASCADE, related_name="rollovers",
     )
     clearance_file = models.ForeignKey(
-        "operations.ClearanceFile", on_delete=models.CASCADE, related_name="deposit_rollovers",
+        "clearance.ClearanceFile", on_delete=models.CASCADE, related_name="deposit_rollovers",
     )
     reason = models.TextField(blank=True)
     created_by = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, blank=True)

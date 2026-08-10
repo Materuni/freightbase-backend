@@ -15,7 +15,7 @@ class ReportJob(TimeStampedModel):
     ]
 
     tenant = models.ForeignKey("tenants.Tenant", on_delete=models.CASCADE, related_name="report_jobs")
-    report_type = models.CharField(max_length=100, help_text="Registry key, e.g. 'operations.trips'")
+    report_type = models.CharField(max_length=100, help_text="Registry key, e.g. 'transportation.trips'")
     filters_json = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     file = models.FileField(upload_to="reports/%Y/%m/", blank=True, null=True)

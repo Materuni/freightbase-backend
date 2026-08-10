@@ -14,7 +14,7 @@ class InBondFile(StatusModel):
 
     reference_number = models.CharField(max_length=50, unique=True, editable=False)
     client = models.ForeignKey("directory.Client", on_delete=models.CASCADE, related_name="bond_files")
-    trip = models.ForeignKey("operations.Trip", null=True, blank=True, on_delete=models.SET_NULL, related_name="bond_files")
+    trip = models.ForeignKey("transportation.Trip", null=True, blank=True, on_delete=models.SET_NULL, related_name="bond_files")
     bond_account = models.ForeignKey("bond.BondAccount", null=True, blank=True, on_delete=models.SET_NULL, related_name="bond_files")
 
     bl_number = models.CharField(max_length=50, blank=True)

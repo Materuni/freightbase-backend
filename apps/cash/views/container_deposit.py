@@ -44,7 +44,7 @@ class ContainerDepositViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         if not clearance_file_id:
             return Response({"detail": "clearance_file is required."}, status=400)
 
-        from apps.operations.models import ClearanceFile
+        from apps.clearance.models import ClearanceFile
         clearance_file = ClearanceFile.objects.filter(pk=clearance_file_id).first()
         if not clearance_file:
             return Response({"detail": "Clearance file not found."}, status=404)

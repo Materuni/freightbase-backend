@@ -11,10 +11,10 @@ def test_django_admin_is_reachable_on_both_urlconfs():
     """Regression: admin/ was only ever mounted on urls_public.py. Since
     Django admin operates on whatever schema TenantMainMiddleware has
     switched to, and the apex always resolves to 'public', every tenant-app
-    model (bond, cash, letters, documents, notifications, operations,
-    directory, fleet, finance, fuel — all correctly registered in their own
-    admin.py) was structurally unreachable: there was no tenant-schema URL
-    that ever served the admin at all."""
+    model (bond, cash, letters, documents, notifications, transportation,
+    clearance, directory, fleet, finance, fuel — all correctly registered in
+    their own admin.py) was structurally unreachable: there was no
+    tenant-schema URL that ever served the admin at all."""
     assert reverse("admin:index", urlconf="freightbase.urls_public") == "/admin/"
     assert reverse("admin:index", urlconf="freightbase.urls") == "/admin/"
 
@@ -32,8 +32,8 @@ def test_public_and_tenant_urlconfs_wired():
     assert reverse("cash:cash_request-approve", urlconf="freightbase.urls", args=["x"]).endswith("/approve/")
     assert reverse("documents:document-list", urlconf="freightbase.urls").endswith("/documents/")
     assert reverse("documents:document-download", urlconf="freightbase.urls", args=["x"]).endswith("/download/")
-    assert reverse("operations:clearance_file-start-workflow", urlconf="freightbase.urls", args=["x"]).endswith("/start_workflow/")
-    assert reverse("operations:clearance_file-advance", urlconf="freightbase.urls", args=["x"]).endswith("/advance/")
+    assert reverse("clearance:clearance_file-start-workflow", urlconf="freightbase.urls", args=["x"]).endswith("/start_workflow/")
+    assert reverse("clearance:clearance_file-advance", urlconf="freightbase.urls", args=["x"]).endswith("/advance/")
     assert reverse("letters:letter-list", urlconf="freightbase.urls").endswith("/letters/")
     assert reverse("letters:letter-approve", urlconf="freightbase.urls", args=["x"]).endswith("/approve/")
     assert reverse("analytics:report_types", urlconf="freightbase.urls").endswith("/report-types/")

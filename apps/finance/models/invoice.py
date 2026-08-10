@@ -12,9 +12,9 @@ class Invoice(StatusModel):
     invoice_number = models.CharField(max_length=50, unique=True)
     client = models.ForeignKey("directory.Client", on_delete=models.CASCADE, related_name="invoices")
     invoice_type = models.CharField(max_length=20, choices=INVOICE_TYPE, default="clearance")
-    clearance_file = models.ForeignKey("operations.ClearanceFile", null=True, blank=True,
+    clearance_file = models.ForeignKey("clearance.ClearanceFile", null=True, blank=True,
                                        on_delete=models.SET_NULL, related_name="invoices")
-    trip = models.ForeignKey("operations.Trip", null=True, blank=True,
+    trip = models.ForeignKey("transportation.Trip", null=True, blank=True,
                              on_delete=models.SET_NULL, related_name="invoices")
     invoice_status = models.CharField(max_length=20, choices=INVOICE_STATUS, default="draft")
     invoice_date = models.DateField()
