@@ -56,6 +56,26 @@
 - **Final destination**: `DepositRollOver` records are how a clearance file's true cost basis includes deposits paid under a different, earlier file — read by whatever billing/reporting eventually reconciles a clearance file's full cost (not yet built elsewhere in this codebase).
 - **Tenant isolation check**: Automatic via schema isolation — both `ContainerDeposit` and `operations.ClearanceFile` are tenant-scoped apps, so a `clearance_file` ID from another tenant simply won't resolve in the current schema (`Filter(pk=...).first()` returns `None` → 404, not a silent cross-tenant link).
 
+### Bulk payment — pay a set of approved requests from one branch, atomically
+
+**Implemented 2026-08-09 (Phase B).**
+
+- **Source**: `POST /api/v1/cash-requests/bulk-pay/` (naming the branch and a list of `cash_requests` explicitly, same as single payment)
+- **Used by / read by**: `can_process_payment()` checked once per request (an Owner is only eligible if *every* request in the batch is bank-preferred, matching Thosmamis's real `can_process_bulk_payments` rule); `user.can_operate_in_branch(branch)` once for the batch
+- **Altered by / written to**: One outer `transaction.atomic()` wraps: 1. `BulkPaymentBatch` row created. 2. `CashRequest.process_payment()` called once per request — each one locks the branch, re-validates, debits its own principal, creates its own `expense`/`external_payment` `BranchTransaction` (the fix for Thosmamis's missing-principal-debit bug — see `memory.md`). 3. `CashRequest.bulk_payment_batch` set on each. 4. If `total_charges > 0`, one more locked debit + one `BranchTransaction` linked to the *batch* (not any individual request) via `source`. Any exception at any step (including a later request in the loop failing its own balance check) unwinds the *entire* outer transaction — nothing from earlier in the loop survives either, which is what makes this genuinely all-or-nothing rather than "mostly."
+- **Final destination**: Same as single payment — branch balance feeds every other pending request/deposit/transfer against it; `BulkPaymentBatch` is the audit unit `cancel()` operates on.
+- **Tenant isolation check**: Automatic via schema isolation, same as single payment — a `cash_requests` ID from another tenant simply isn't in `CashRequest.objects` for the current schema, so `BulkPaymentSerializer`'s `PrimaryKeyRelatedField` rejects it at validation time, before any branch is even touched.
+
+### Payment cancellation (single or bulk) — reverse a debit
+
+**Implemented 2026-08-09 (Phase B).**
+
+- **Source**: `POST /api/v1/cash-requests/<id>/cancel/` (single) or `POST /api/v1/bulk-payment-batches/<id>/cancel/` (bulk, which calls the same single-request reversal once per request in the batch)
+- **Used by / read by**: `BranchTransaction` rows matching `source=this CashRequest, transaction_type in (expense, external_payment), is_reversal=False, reversed_by=None` — the `reversed_by` guard (new this phase) is what stops a second cancel attempt from double-crediting the branch
+- **Altered by / written to**: Per original transaction being reversed: 1. If `expense`, the branch is locked and credited back the exact original amount. 2. A new `reversal`-type `BranchTransaction` is created. 3. The original's `reversed_by` is set, marking it consumed. 4. `CashRequest.amount_paid`/`transaction_charges` reset to 0, `payment_status` → `'not_paid'`.
+- **Final destination**: Same branch balance, now restored — visible immediately to the next pending payment/deposit/transfer against it.
+- **Tenant isolation check**: Automatic via schema isolation — same as every other operation in this module.
+
 ## 4. Multi-tenancy considerations
 
 `apps.cash` staying a tenant-scoped app is correct and requires no placement decision (unlike Module 1's Branch). The one genuine tenant-scoping risk is `CashSystemConfiguration`: it must be a true per-tenant singleton (one row per tenant schema, or explicitly tenant-FK'd if implemented as a shared-schema table), seeded with sane defaults at tenant provisioning time — not a global settings object that happens to work for the first tenant tested against.

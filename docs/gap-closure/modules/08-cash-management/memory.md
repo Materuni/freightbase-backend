@@ -4,6 +4,26 @@
 
 ---
 
+### 2026-08-09 — Phase B (payments & bulk operations) implemented — Module 8 now complete
+
+**Who/what:** agent, same session, immediately following the re-verification finding below.
+
+**What was built:**
+- Module 1 addendum: `BranchTransaction` gained `reversal` to `TRANSACTION_TYPES`, plus `is_reversal` and `reversed_by` fields (the double-reversal guard) — see Module 1's own `memory.md` if it needs a matching entry; recorded here since it was driven entirely by this module's needs.
+- `apps/cash/models/request.py`: `CashRequest.cancel_payment()` (reverses every unreversed `expense`/`external_payment` transaction tied to the request, credits the branch back for the `expense` ones, resets `amount_paid`/`transaction_charges`/`payment_status`), `bulk_payment_batch` FK.
+- `apps/cash/models/bulk_payment.py`: `BulkPaymentBatch` with `pay()` (classmethod) and `cancel()` — both thin orchestration over the already-correct `process_payment()`/`cancel_payment()`, not reimplementations.
+- `apps/cash/views/request.py`: `validate_payment`, `cancel`, `bulk_pay`, `stats` actions; `_resolve_authorized_branch()` factored out since `pay` and `bulk_pay` both needed the same branch-lookup-plus-authorization check.
+- `apps/cash/views/bulk_payment.py`: `BulkPaymentBatchViewSet` (read + `cancel` action) — its own resource, not nested under `cash-requests` (see `design.md` §3c for why the originally-sketched nested path doesn't fit).
+- `apps/cash/tests/test_bulk_payment.py`: 15 tests — the core regression proof (bulk-pay actually debits every request's principal, not just shared charges), shared-charges-as-separate-debit, bank-method-skips-branch, atomic all-or-nothing under mid-batch insufficient balance, mismatched-currency/unapproved-request rejection, permission denial (regular staff, Owner-non-bank-preferred), single and bulk cancellation (including double-cancel rejection), validate-payment advisory correctness, stats aggregation.
+
+**Local environment note, not a design decision**: the first concurrency-style test run after this phase's migrations hit `psycopg2.errors.OutOfMemory: out of shared memory (increase max_locks_per_transaction)` at test teardown — the growing number of tables now in this schema pushed a `TRUNCATE ... CASCADE` past Postgres's default lock-table size for a single transaction. Not a code bug (the test body itself passed both before and after). Fixed by raising this local Postgres instance's `max_locks_per_transaction` from 64 to 256 (`ALTER SYSTEM SET ...` + restart) — a one-time local dev-environment tuning step, not something future `transaction=True` tests need to work around in code. Worth remembering if it recurs on a different machine: it'll keep growing as more modules add tenant-app tables with FKs to shared-schema models.
+
+**Verification:** Full suite — 96 passed (81 from Phases 0/A/C + 15 new), 0 regressions. This clears every item in `prd.md` §4's cumulative acceptance criteria — Module 8 is now fully complete across all four phases (0, A, B, C).
+
+**Next steps:** Module 8 is done. Per the earlier phasing notes, natural next work is either Module 1 Phase D (Department/JobCategory + fuller auth — independently unblocked since Phase A landed) or starting a new module's re-verification pass.
+
+---
+
 ### 2026-08-09 — Phase B re-verification finding: Thosmamis's bulk payment never debits the principal, and its own cancellation would crash
 
 **Who/what:** agent, re-verification pass before starting Phase B, same session as Phases 0/A/C.

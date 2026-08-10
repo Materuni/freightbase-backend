@@ -4,6 +4,18 @@
 
 ---
 
+### 2026-08-09 — Phase C addendum #2: `reversal` type + `is_reversal`/`reversed_by` (discovered while building Module 8 Phase B)
+
+**Who/what:** agent, continuing straight from Module 8 Phase 0/A/C into Phase B (bulk payment + cancellation), which needs to reverse a debit it already made.
+
+**What was found:** Reading Thosmamis's `BulkPaymentBatch.cancel_bulk_payment()` for Module 8 Phase B (see that module's `memory.md`) showed it relies on `BranchTransaction.is_reversal` and a `reversed_by` self-reference to know what's already been undone — fields this module's `BranchTransaction` didn't have yet, since Phase C only needed the forward (debit) side.
+
+**What was built:** `BranchTransaction.TRANSACTION_TYPES` gained `reversal`; added `is_reversal` (boolean) and `reversed_by` (self `OneToOneField`, `SET_NULL`) — migrations `0004_branchtransaction_is_reversal_and_more` and `0005_branchtransaction_reversed_by`. `reversed_by` is what stops a second cancellation attempt from crediting a branch twice: a reversal query filters on `reversed_by__isnull=True`, so once an original transaction has been reversed once, it's excluded from being reversed again.
+
+**Verification:** `apps/branches` suite still 24/24 after both additions — purely additive.
+
+---
+
 ### 2026-08-09 — Phase C addendum: `expense`/`external_payment` + generic source link (discovered while starting Module 8 Phase 0)
 
 **Who/what:** agent, continuing straight into Module 8's Phase 0 re-verification pass, which requires reusing this module's `BranchTransaction`/`Branch.update_balance()` for cash-request payments per Module 8's own `design.md` §6.

@@ -1,7 +1,7 @@
 # Module 8: Cash Management — PRD
 
-**Status:** 🟡 Phases 0 (branch-backed fund validation), A (multi-level approval), and C (deposit depth) complete; payments/bulk (Phase B) not started.
-**Last verified against live code:** 2026-08-09, deep audit pass (models + views + the actual payment code path read in both repos); Phases 0, A, and C implemented same day
+**Status:** 🟢 All phases (0, A, B, C) complete — every acceptance criterion below is checked and every phase has cleared `RULES.md` §3's gate.
+**Last verified against live code:** 2026-08-09, deep audit pass (models + views + the actual payment code path read in both repos); all phases implemented same day
 
 ## 1. Why this module matters
 
@@ -48,7 +48,7 @@ No branch FK. No balance check. No debit. A cash request can be marked "paid" to
 - [x] A cash request cannot be marked paid without a verified, sufficient branch balance, and that branch's balance is correctly and atomically debited when it is — this is the module's core function and the first thing to verify, before approval-chain or reporting polish. (Phase 0, 2026-08-09)
 - [x] Two tenants with different approval-level configurations both enforce their own rules correctly from the same codebase, and existing single-approver behavior still works for tenants that don't need multi-level. (Phase A, 2026-08-09)
 - [x] A cash request's full approval trail (who approved what level, when) is auditable. (Phase A, 2026-08-09 — `CashRequestSerializer.approvals`, nested `RequestApproval` rows)
-- [ ] Bulk payment and its cancellation both work and are covered by tests.
+- [x] Bulk payment and its cancellation both work and are covered by tests. (Phase B, 2026-08-09 — genuinely debits/credits each request's principal, unlike Thosmamis's own bulk-pay; see `memory.md`)
 
 ## 5. Dependencies
 

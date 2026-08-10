@@ -31,13 +31,14 @@
 - [x] Tests: multi-level approval respecting configured thresholds and roles; single-level tenants still work unchanged (don't regress the simple case); reconfiguration mid-flight doesn't affect in-flight requests — `apps/cash/tests/test_approval.py`, 11 tests, including the reconfiguration-snapshot test and a payment-gated-on-full-approval test.
 
 ## Phase B — Payments & bulk operations
-**Status:** not started
+**Status:** complete (2026-08-09)
 **Depends on:** Phase 0 (branch debit must exist before bulk payment can use it) and Phase A (requests must be approved before payment)
 
-- [ ] Pre-payment validation view/check wired into the payment path
-- [ ] Bulk payment endpoint + cancellation — atomic across the whole batch (see `design.md` §5 edge case)
-- [ ] Aggregate stats endpoint (by status/type/user)
-- [ ] Tests: bulk payment totals correctness, validation rejects invalid payment attempts, bulk batch is all-or-nothing under a mid-batch failure
+- [x] Pre-payment validation view/check wired into the payment path — `GET /cash-requests/<id>/validate-payment/`, advisory only (real enforcement stays inside `process_payment()`'s lock).
+- [x] Bulk payment endpoint + cancellation — atomic across the whole batch (see `design.md` §5 edge case) — `BulkPaymentBatch.pay()`/`.cancel()`, built on the already-correct `process_payment()`/`cancel_payment()` rather than duplicating debit logic. **Genuinely debits each request's principal**, unlike Thosmamis's own bulk-pay (see `memory.md`'s 2026-08-09 finding — a real bug in the source system, not ported).
+- [x] Aggregate stats endpoint (by status/type/user) — `GET /cash-requests/stats/`, adapted to Freightbase's four classification flags in place of Thosmamis's single `request_type` field.
+- [x] Tests: bulk payment totals correctness, validation rejects invalid payment attempts, bulk batch is all-or-nothing under a mid-batch failure — `apps/cash/tests/test_bulk_payment.py`, 15 tests, including the regression proof that each request's principal is actually debited and a mid-batch-failure test proving nothing is partially applied.
+- Also built beyond the literal checklist, needed to make cancellation real rather than decorative (see `memory.md`): `CashRequest.cancel_payment()` (single-request payment reversal) and the `POST /cash-requests/<id>/cancel/` endpoint — corrected to match Thosmamis's actual working semantics (reverses a payment) rather than this doc's stale description ("cancel a request not yet paid").
 
 ## Phase C — Deposit depth
 **Status:** complete (2026-08-09)

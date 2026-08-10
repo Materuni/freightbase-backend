@@ -63,6 +63,13 @@ Invalid transitions and their rejection behavior:
 - `can_approve_at_level(request, config, level)` (`apps/cash/permissions.py`) is genuinely enforced against `CashSystemConfiguration`'s per-level role — see `memory.md`'s 2026-08-09 finding for why this specifically corrects rather than ports Thosmamis's behavior.
 - `approve()`/`reject()` model methods (used directly by `seed_demo` and tests) are thin wrappers over `record_approval_decision()` that resolve `next_required_level()` themselves — so existing single-level call sites (`cr.approve(user, amount=...)`) kept working unchanged through this rework, and also now work correctly for two-level tenants if called once per level.
 
+## 3c. Phase B implementation (2026-08-09)
+
+- `BulkPaymentBatch.pay()`/`.cancel()` are model-level orchestration (matching where `process_payment()`/`cancel_payment()` already live) that call those same per-request methods in a loop, inside one outer `transaction.atomic()` — not a reimplementation of the debit/credit logic. This is what makes "all-or-nothing" fall out for free rather than needing its own careful re-proving: any exception anywhere in the loop unwinds the whole outer transaction.
+- `reversed_by` (new field on Module 1's `BranchTransaction`, added this phase) is the guard against double-reversal — a second `cancel` call finds no unreversed transactions left and raises cleanly, rather than crediting the branch twice.
+- `/bulk-payment-batches/<id>/cancel/` is a dedicated resource, not nested under `cash-requests` the way this doc originally sketched (`/cash-requests/bulk-pay/<batch_id>/cancel/`) — a batch id isn't a cash-request id, so it doesn't fit that resource's router the way its other detail routes do.
+- `validate-payment` is advisory only by construction — it can't replace the locked check inside `process_payment()`, since the branch balance can change between the GET and a later POST. It exists to let a client avoid an *obviously* doomed payment attempt, not to guarantee one will succeed.
+
 ## 4. Permission matrix
 
 | Action | Owner/Admin | Configured approver (level N) | Payment processor role | Regular staff | Other tenant |
