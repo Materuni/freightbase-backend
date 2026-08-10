@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
 from apps.operations.models import ClearanceFile, ClearanceWorkflowType
+from apps.operations.permissions import CanActOnClearanceFile
 from apps.operations.serializers import ClearanceFileSerializer
 
 
@@ -19,6 +20,11 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         return ClearanceFile.internal.select_related("client", "workflow_type", "current_stage", "assigned_to")
+
+    def get_permissions(self):
+        if self.action in ("start_workflow", "advance", "assign"):
+            return [IsAuthenticated(), IsTenantMember(), CanActOnClearanceFile()]
+        return super().get_permissions()
 
     @action(detail=True, methods=["post"])
     def start_workflow(self, request, pk=None):
