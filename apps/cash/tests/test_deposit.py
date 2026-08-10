@@ -49,10 +49,11 @@ def history(user, tenant, deposit_id):
 
 def make_clearance_file(schema_name_suffix, requested_by=None):
     from apps.directory.models import Client
-    from apps.clearance.models import ClearanceFile
+    from apps.clearance.models import ClearanceFile, ClearanceFileType
     client = Client.objects.create(name="Test Client")
+    file_type = ClearanceFileType.objects.create(name="Import")
     return ClearanceFile.objects.create(
-        file_number=f"CF-TEST-{schema_name_suffix}", client=client, file_type="import",
+        file_number=f"CF-TEST-{schema_name_suffix}", client=client, file_type=file_type,
     )
 
 

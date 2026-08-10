@@ -28,7 +28,10 @@ class Command(BaseCommand):
         from apps.directory.models import Client
         from apps.fleet.models import Vehicle, Driver
         from apps.transportation.models import Trip
-        from apps.clearance.models import ClearanceFile, ClearanceWorkflowType, ClearanceStage, ClearanceStatusEvent
+        from apps.clearance.models import (
+            ClearanceFile, ClearanceWorkflowType, ClearanceStage, ClearanceStatusEvent,
+            ClearanceFileType, ClearanceSubFileType,
+        )
         from apps.finance.models import Invoice, Payment
         from apps.fuel.models import FuelProvider, FuelStation, FuelOrder
         from apps.bond.models import BondAccount, InBondFile, ChassisUnit, ExBondFile, BondExtension
@@ -49,7 +52,8 @@ class Command(BaseCommand):
                 BranchAuthorization, Branch,
                 Letter, Address, LetterCategory, Organization,
                 ClearanceStatusEvent, Payment, Invoice, FuelOrder, FuelStation, FuelProvider,
-                Trip, ClearanceFile, ClearanceStage, ClearanceWorkflowType, Driver, Vehicle, Client,
+                Trip, ClearanceFile, ClearanceSubFileType, ClearanceFileType,
+                ClearanceStage, ClearanceWorkflowType, Driver, Vehicle, Client,
             ):
                 M.all_objects.all().delete() if hasattr(M, "all_objects") else M.objects.all().delete()
 
@@ -79,12 +83,13 @@ class Command(BaseCommand):
                    phone=f"+2556{random.randint(10,99)}{random.randint(100000,999999)}")
                    for n in ["Juma Ali", "Neema Said", "Baraka John", "Fatuma Musa", "Emmanuel Paul", "Grace Kimaro"]]
 
-        cf_types = ["import", "export", "exbond", "transit", "bond"]
+        cf_types = [ClearanceFileType.objects.create(name=n) for n in
+                    ["Import", "Export", "Ex-bond", "Transit", "Bond"]]
         cf_status = ["opened", "assigned", "submitted", "pending", "under_finance", "closed"]
         clearance_files = []
         for i in range(28):
             clearance_files.append(ClearanceFile.objects.create(
-                file_number=f"CF-{2026}{i+1:03d}", client=random.choice(clients),
+                client=random.choice(clients),
                 file_type=random.choice(cf_types), bl_number=f"BL{random.randint(100000,999999)}",
                 origin=random.choice(["Dar Port", "Mombasa", "Durban"]), destination=random.choice(cities),
                 priority=random.choice(["standard", "standard", "high", "urgent"]),
@@ -153,7 +158,7 @@ class Command(BaseCommand):
         notes_pool = ["Documents verified", "Awaiting client paperwork", "Duty assessed and paid",
                       "Cleared for release", "Escalated to supervisor", "Query raised with customs"]
         for f in [x for x in clearance_files if x.file_status in ("assigned", "submitted", "pending", "under_finance")][:14]:
-            wt = wt_import if f.file_type == "import" else wt_export
+            wt = wt_import if f.file_type.name == "Import" else wt_export
             f.start_workflow(wt, owner)
             for _ in range(random.randint(0, wt.stages.count() - 1)):
                 if f.current_stage is None:

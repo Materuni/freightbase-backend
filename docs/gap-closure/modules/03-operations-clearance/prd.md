@@ -1,8 +1,8 @@
 # Module 3: Operations (Clearance) — PRD
 
-**Status:** 🟡 Partial — Phase A (status-update authorization, P0) complete; Phases B (file model depth), C (file type catalog), D (supporting workflows) not started
+**Status:** 🟢 Feature-complete for documented scope — all four phases (A–D) done. `submit`/`transfer` were re-verified as real but deliberately not built, same standing reason as the "no `FileTransfer`" decision — see `rules.md`, not a gap.
 
-**Last verified against live code:** 2026-08-10, re-verification pass (Thosmamis's `clearance_status_service.py`, `transfer_service.py` read in full); Phase A implemented same day
+**Last verified against live code:** 2026-08-10, re-verification pass (Thosmamis's `clearance_status_service.py`, `transfer_service.py`, `apps/clearance/models/clearance_file.py`, `apps/clearance/views/clearance_file_views.py`, migration `0008_clearancefiletype_routing_policy.py` all read in full against the correct repo, `thosmamis_backend` — see `rules.md` for a session note about an earlier pass against the wrong repo that was fully reverted); Phases A, B, C, and D implemented same day
 
 ## 1. Why this module matters
 
@@ -15,11 +15,8 @@ This is the one module in the whole gap-closure program where Freightbase's desi
 - Resolve the transfer-history-vs-single-assignee design question the flat file left open (see `rules.md` — decided: keep `assigned_to` + the existing `ClearanceStatusEvent` audit trail, do not build a separate transfer-log model this phase)
 - Full test coverage: non-holder denied, Declaration HOD can act pre-assignment, non-Declaration-HOD cannot, ownership transfer correctly re-gates subsequent actions, owner/admin break-glass, cross-tenant isolation
 
-**Explicitly out of scope for this round (tracked, not forgotten):**
-- Phase B (file model depth — reference fields, financial fields, per-tenant sequential file numbering)
-- Phase C (file type/sub-type catalog replacing the fixed `file_type` choices field)
-- Phase D (creation-document capture, `submit` action)
-- A full `FileTransfer`-style transfer-history model — deliberately not built this phase, see `rules.md`. Revisit if a real tenant reporting need for "who held this file and when, beyond what `ClearanceStatusEvent` already captures" surfaces.
+**Out of scope, permanently (not deferred — see `rules.md` for the re-verification behind each):**
+- A full `FileTransfer`-style transfer-history model, and the `submit`/`transfer` actions built on top of it — Thosmamis's version is a much larger department-routing build than this program's actual gap-closure scope calls for; `ClearanceStatusEvent` already covers the audit-trail need. Revisit if a real tenant reporting need surfaces.
 
 ## 3. User stories
 
@@ -30,9 +27,10 @@ This is the one module in the whole gap-closure program where Freightbase's desi
 ## 4. Acceptance criteria
 
 - [x] Only the correct role (Declaration HOD pre-assignment, current holder post-assignment) can advance, assign, or start a workflow on a clearance file — verified by tests, not just by the model existing. (Phase A)
-- [ ] A clearance file created in Freightbase captures every field a Thosmamis clearance officer would expect to see. (Phase B, deferred)
-- [ ] File numbering never collides under concurrent creation within a tenant, and resets correctly per year. (Phase B, deferred)
-- [ ] The stage-engine replaces Thosmamis's hardcoded routing without loss of capability (documented decision in place). (Phase C, deferred — decision drafted in the flat file, not yet implemented)
+- [x] A clearance file created in Freightbase captures every field a Thosmamis clearance officer would expect to see. (Phase B)
+- [x] File numbering never collides under concurrent creation within a tenant, and resets correctly per year. (Phase B — concurrency test + per-tenant-isolation test)
+- [x] The stage-engine replaces Thosmamis's hardcoded routing without loss of capability. (Phase C — confirmed the routing flags are real; Freightbase's dynamic stage engine already expresses the same behavior without needing them, see `rules.md`)
+- [x] A clearance file's intake document packet can be captured and is scoped to the correct file. (Phase D — `ClearanceFileCreationDocument`)
 
 ## 5. Dependencies
 

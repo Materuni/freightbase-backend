@@ -6,7 +6,7 @@ import pytest
 from apps.accounts.models import Membership, User
 from apps.departments.models import Department, DepartmentAssignment
 from apps.directory.models import Client
-from apps.clearance.models import ClearanceFile, ClearanceStage, ClearanceWorkflowType
+from apps.clearance.models import ClearanceFile, ClearanceFileType, ClearanceStage, ClearanceWorkflowType
 from apps.clearance.views.clearance_files import ClearanceFileViewSet
 from apps.tenants.models import Tenant
 
@@ -28,7 +28,8 @@ def make_user(username, tenant, *, role="staff", archetype="none", department_ca
 
 def make_file(**kwargs):
     client = kwargs.pop("client", None) or Client.objects.create(name="Test Client")
-    defaults = dict(file_number=f"CF-{ClearanceFile.objects.count() + 1}", client=client, file_type="import")
+    file_type = kwargs.pop("file_type", None) or ClearanceFileType.objects.create(name="Import")
+    defaults = dict(file_number=f"CF-{ClearanceFile.objects.count() + 1}", client=client, file_type=file_type)
     defaults.update(kwargs)
     return ClearanceFile.objects.create(**defaults)
 

@@ -15,14 +15,16 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = ClearanceFileSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
     filter_backends = [DjangoFilterBackend, SearchFilter]
-    filterset_fields = ['file_type', 'file_status', 'priority', 'client', 'workflow_type']
+    filterset_fields = ['file_type', 'clearance_sub_type', 'file_status', 'priority', 'client', 'workflow_type']
     search_fields = ["file_number", "bl_number", "origin", "destination"]
 
     def get_queryset(self):
-        return ClearanceFile.internal.select_related("client", "workflow_type", "current_stage", "assigned_to")
+        return ClearanceFile.internal.select_related(
+            "client", "file_type", "clearance_sub_type", "workflow_type", "current_stage", "assigned_to",
+        )
 
     def get_permissions(self):
-        if self.action in ("start_workflow", "advance", "assign"):
+        if self.action in ("start_workflow", "advance", "assign", "update_declaration_references"):
             return [IsAuthenticated(), IsTenantMember(), CanActOnClearanceFile()]
         return super().get_permissions()
 
@@ -54,4 +56,17 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             return Response({"detail": "That user isn't an active member of this workspace."}, status=400)
         file = self.get_object()
         file.assign(m.user)
+        return Response(ClearanceFileSerializer(file).data)
+
+    @action(detail=True, methods=["patch"], url_path="declaration-references")
+    def update_declaration_references(self, request, pk=None):
+        file = self.get_object()
+        has_pad = "file_reference_pad" in request.data
+        has_tansad = "file_reference_tansad" in request.data
+        if not has_pad and not has_tansad:
+            return Response({"detail": "Provide file_reference_pad and/or file_reference_tansad."}, status=400)
+        file.update_declaration_references(
+            file_reference_pad=request.data.get("file_reference_pad") if has_pad else None,
+            file_reference_tansad=request.data.get("file_reference_tansad") if has_tansad else None,
+        )
         return Response(ClearanceFileSerializer(file).data)

@@ -64,7 +64,7 @@ Don't start writing implementation code against a flat-file module without first
 |---|---|---|---|---|
 | 1 | Accounts & Branches | 🟢 Essentially complete — Phases A–D (role layer, Branch model, transaction ledger, org structure/fuller auth) done; only Phase E remains, deliberately deferred (leave requests, client overview) | _unassigned_ | [modules/01-accounts-branches/](modules/01-accounts-branches/phases.md) |
 | 2 | Directory (Clients) | 🟡 Partial — Phase A (model depth) complete; Phase B (Client 360) blocked until Modules 3/4/5 have depth | _unassigned_ | [modules/02-directory-clients/](modules/02-directory-clients/phases.md) |
-| 3 | Operations (Clearance) | 🟡 Partial — Phase A (status-update authorization, P0) complete; Phases B/C/D not started | _unassigned_ | [modules/03-operations-clearance/](modules/03-operations-clearance/phases.md) |
+| 3 | Operations (Clearance) | 🟢 Feature-complete for documented scope — Phases A–D all done. `submit`/`transfer` re-verified as real in Thosmamis but deliberately not built (same reason as the standing "no `FileTransfer`" decision) — see the module's `rules.md`, not a gap | _unassigned_ | [modules/03-operations-clearance/](modules/03-operations-clearance/phases.md) |
 | 4 | Fleet (Transportation) | 🟡 Partial, thin — Phase A (trip lifecycle state machine) complete; Phases B/C/D not started | _unassigned_ | [modules/04-fleet-transportation/](modules/04-fleet-transportation/phases.md) |
 | 5 | Finance (Payroll) | 🔴 Not started | _unassigned_ | [modules/05-finance-payroll.md](modules/05-finance-payroll.md) |
 | 6 | Fuel Management | 🟡 Partial | _unassigned_ | [modules/06-fuel-management.md](modules/06-fuel-management.md) |

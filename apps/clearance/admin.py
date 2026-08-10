@@ -1,12 +1,24 @@
 from django.contrib import admin
 from apps.clearance.models import (
     ClearanceFile, ClearanceWorkflowType, ClearanceStage, ClearanceStatusEvent,
+    ClearanceFileType, ClearanceSubFileType, ClearanceFileCreationDocument,
 )
 
 @admin.register(ClearanceFile)
 class ClearanceFileAdmin(admin.ModelAdmin):
     search_fields = ()
-    list_filter = ("status", "file_status")
+    list_filter = ("status", "file_status", "file_type")
+
+
+class ClearanceSubFileTypeInline(admin.TabularInline):
+    model = ClearanceSubFileType
+    extra = 1
+
+
+@admin.register(ClearanceFileType)
+class ClearanceFileTypeAdmin(admin.ModelAdmin):
+    list_display = ("name", "default_workflow_type", "status")
+    inlines = [ClearanceSubFileTypeInline]
 
 
 class ClearanceStageInline(admin.TabularInline):
@@ -29,3 +41,8 @@ class ClearanceStageAdmin(admin.ModelAdmin):
 @admin.register(ClearanceStatusEvent)
 class ClearanceStatusEventAdmin(admin.ModelAdmin):
     list_display = ("file", "stage", "changed_by", "created_at")
+
+
+@admin.register(ClearanceFileCreationDocument)
+class ClearanceFileCreationDocumentAdmin(admin.ModelAdmin):
+    list_display = ("clearance_file", "original_filename", "uploaded_by", "created_at")
