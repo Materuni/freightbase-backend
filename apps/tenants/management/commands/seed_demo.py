@@ -92,7 +92,7 @@ class Command(BaseCommand):
                 file_status=random.choice(cf_status), opened_date=dt(random.randint(0, 175)),
             ))
 
-        tr_status = ["planned", "assigned", "in_transit", "delivered", "completed", "completed", "cancelled"]
+        tr_status = ["planned", "in_transit", "delivered", "returning", "completed", "completed", "cancelled"]
         trips = []
         for i in range(46):
             dep = dt(random.randint(0, 175))

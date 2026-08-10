@@ -1,5 +1,7 @@
 from django.contrib import admin
-from apps.operations.models import ClearanceFile, Trip, ClearanceWorkflowType, ClearanceStage, ClearanceStatusEvent
+from apps.operations.models import (
+    ClearanceFile, Trip, TruckAssignment, ClearanceWorkflowType, ClearanceStage, ClearanceStatusEvent,
+)
 
 @admin.register(ClearanceFile)
 class ClearanceFileAdmin(admin.ModelAdmin):
@@ -32,6 +34,12 @@ class ClearanceStatusEventAdmin(admin.ModelAdmin):
 @admin.register(Trip)
 class TripAdmin(admin.ModelAdmin):
     search_fields = ()
-    list_filter = ("status",)
+    list_filter = ("status", "trip_status")
+
+
+@admin.register(TruckAssignment)
+class TruckAssignmentAdmin(admin.ModelAdmin):
+    list_display = ("trip", "vehicle", "driver", "assignment_status")
+    list_filter = ("assignment_status",)
 
 

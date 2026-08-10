@@ -4,8 +4,8 @@ from apps.core.models import StatusModel
 
 class Trip(StatusModel):
     """A transportation trip for a client, assigned to a vehicle/driver."""
-    TRIP_STATUS = [("planned", "Planned"), ("assigned", "Assigned"), ("in_transit", "In Transit"),
-                   ("delivered", "Delivered"), ("completed", "Completed"), ("cancelled", "Cancelled")]
+    TRIP_STATUS = [("planned", "Planned"), ("in_transit", "In Transit"), ("delivered", "Delivered"),
+                   ("returning", "Returning"), ("completed", "Completed"), ("cancelled", "Cancelled")]
     DIRECTION = [("import", "Import"), ("export", "Export"), ("domestic", "Domestic")]
     CURRENCY = [("TZS", "Tanzanian Shilling"), ("USD", "US Dollar"), ("ZMW", "Zambian Kwacha")]
 
@@ -22,6 +22,7 @@ class Trip(StatusModel):
     trip_status = models.CharField(max_length=20, choices=TRIP_STATUS, default="planned")
     quotation_amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     currency = models.CharField(max_length=3, choices=CURRENCY, default="TZS")
+    cancellation_reason = models.TextField(blank=True)
 
     def __str__(self):
         return f"{self.reference} ({self.origin} → {self.destination})"

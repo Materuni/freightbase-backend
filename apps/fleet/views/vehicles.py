@@ -1,7 +1,9 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
+from rest_framework.decorators import action
 from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
 from apps.fleet.models import Vehicle
@@ -17,3 +19,9 @@ class VehicleViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Vehicle.internal.all()
+
+    @action(detail=False, methods=["get"])
+    def available(self, request):
+        queryset = self.get_queryset().filter(operational_status="available", status="active")
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
