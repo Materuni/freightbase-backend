@@ -12,28 +12,32 @@ This folder has ready-to-paste prompts for running actual implementation work th
 
 ## This is a full auto-chain — one prompt leads into the next by itself
 
-Every prompt file ends with an instruction to open and start the *next* prompt in the build order as soon as its own phase-completion gate is cleared, in the same Claude Code session — you only need to paste `phase-A.md` once, and it will work its way through all 20 phases across all 13 modules on its own, in this order:
+Every prompt file ends with an instruction to open and start the *next* prompt in the build order as soon as its own phase-completion gate is cleared, in the same Claude Code session. The `gap-closure-module-workflow` skill carries this same order too — saying "continue the gap-closure chain" works exactly the same as pasting the next file below, and is the more reliable trigger since it doesn't depend on remembering which file comes next.
 
-1. `01-accounts-branches/phase-A.md` — role-permission layer, blocks everything else
-2. `01-accounts-branches/phase-B.md` — Branch model
-3. `01-accounts-branches/phase-C.md` — transaction ledger
-4. `08-cash-management/phase-0.md` — fund validation (needs Branch + ledger, just built)
-5. `08-cash-management/phase-A.md` — multi-level approval
-6. `08-cash-management/phase-B.md` — payments & bulk operations
-7. `08-cash-management/phase-C.md` — deposit depth
-8. `01-accounts-branches/phase-D.md` — Department/JobCategory + fuller auth
-9. `other-modules/02-directory-clients.md`
-10. `other-modules/04-fleet-transportation.md`
-11. `01-accounts-branches/phase-E.md` — deferred driver/leave/client-overview work, now that Modules 2 and 4 have resolved its open questions
-12. `other-modules/03-operations-clearance.md`
-13. `other-modules/05-finance-payroll.md`
-14. `other-modules/06-fuel-management.md`
-15. `other-modules/07-bond.md`
-16. `other-modules/09-letters.md`
-17. `other-modules/10-notifications.md`
-18. `other-modules/11-documents.md`
-19. `other-modules/12-reports-analytics.md`
-20. `other-modules/13-inventory.md` — the last one; it ends the chain instead of opening another file
+**Progress so far (update this as steps clear):** Steps 1–10 are done — Module 1 Phases A–D, Module 8 Phases 0/A/B/C, Module 2 Phase A, Module 4 Phase A. Step 11 (the structural refactor) is next, discovered when Module 4 Phase A's code turned out to be living inside `apps.operations` alongside clearance rather than in its own app — see `structural/split-operations-into-transportation-and-clearance.md`.
+
+1. `01-accounts-branches/phase-A.md` — role-permission layer, blocks everything else — ✅ done
+2. `01-accounts-branches/phase-B.md` — Branch model — ✅ done
+3. `01-accounts-branches/phase-C.md` — transaction ledger — ✅ done
+4. `08-cash-management/phase-0.md` — fund validation — ✅ done
+5. `08-cash-management/phase-A.md` — multi-level approval — ✅ done
+6. `08-cash-management/phase-B.md` — payments & bulk operations — ✅ done
+7. `08-cash-management/phase-C.md` — deposit depth — ✅ done
+8. `01-accounts-branches/phase-D.md` — Department/JobCategory + fuller auth — ✅ done
+9. `other-modules/02-directory-clients.md` — Phase A done; Phase B (Client 360) blocked on Module 5 not existing
+10. `other-modules/04-fleet-transportation.md` — Phase A done (trip lifecycle state machine)
+11. **`structural/split-operations-into-transportation-and-clearance.md`** — split `apps.operations` into `apps.transportation` and `apps.clearance` (matching Thosmamis's real app boundaries, `apps.fleet` stays untouched) before Module 3 or Module 4 goes any further
+12. `other-modules/03-operations-clearance.md` — now inside `apps.clearance`
+13. `01-accounts-branches/phase-E.md` — deferred driver/leave/client-overview work
+14. Module 4 Phases B–D (vehicle compliance, driver depth, trip financials) — now inside `apps.transportation`
+15. `other-modules/05-finance-payroll.md`
+16. `other-modules/06-fuel-management.md`
+17. `other-modules/07-bond.md`
+18. `other-modules/09-letters.md`
+19. `other-modules/10-notifications.md`
+20. `other-modules/11-documents.md`
+21. `other-modules/12-reports-analytics.md`
+22. `other-modules/13-inventory.md` — the last one; it ends the chain instead of opening another file
 
 **The chain has one built-in off-ramp: a genuine blocker.** Every prompt is explicit that if it hits a business rule that needs a human call, or discovers a dependency isn't actually met despite what a doc says, it stops right there, writes the situation into that module's `memory.md`, and reports what needs a decision — instead of guessing on real financial logic and continuing anyway. If that happens partway through, read its summary, resolve whatever it flagged, and paste the next prompt in the list above yourself to pick the chain back up.
 
@@ -56,3 +60,4 @@ Every prompt in this folder is an instantiation of `../RULES.md` — the pre-imp
 - `01-accounts-branches/` — one prompt per phase (A–E)
 - `08-cash-management/` — one prompt per phase (0, A, B, C)
 - `other-modules/` — one scaffold-and-implement prompt per remaining module (02, 03, 04, 05, 06, 07, 09, 10, 11, 12, 13)
+- `structural/` — one-off, cross-cutting tasks that don't belong to a single module's phase list (e.g. the `apps.operations` split)
