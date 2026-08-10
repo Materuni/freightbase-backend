@@ -15,12 +15,13 @@ Accounts & Branches is a **shared-schema module** (`apps.accounts` lives in `SHA
 
 | Model | Key fields | FKs to other apps |
 |---|---|---|
-| `User` | email (login), driver fields (TBD placement, see `rules.md`) | — (shared schema) |
+| `User` | email (login) — no driver fields; resolved 2026-08-09, drivers live entirely in `fleet.Driver`, not on `User` | — (shared schema) |
 | `Membership` | user, tenant, role (owner/admin/staff/viewer), status | `tenants.Tenant` |
 | `Branch` *(new, Phase B — `apps.branches`)* | name, branch_code, country, balance_tzs/balance_usd/balance_kwacha (fixed set, confirmed with the business 2026-08-09), is_head_office, parent_branch (self FK), manager (`accounts.User` FK) | tenant-scoped |
 | `BranchAuthorization` *(new, Phase B — `apps.branches`)* | branch FK, user (`accounts.User` FK) — replaces the originally-planned `User.authorized_branches` M2M; see §4 | tenant-scoped |
-| `BranchTransaction` *(Phase C, extended same day for Module 8)* | branch FK, transaction_type (deposit/transfer_out/transfer_in/expense/external_payment), currency, amount, status, current_status/previous_status, balance_before, balance_after, description, generic `source` (content_type/object_id — links an expense/external_payment back to the module that initiated it, e.g. `cash.CashRequest`) | `Branch`; generic to any app |
-| `Department` / `JobCategory` *(new)* | name, code, category choices; JobCategory FK to Department | tenant-scoped |
+| `BranchTransaction` *(Phase C, extended twice for Module 8)* | branch FK, transaction_type (deposit/transfer_out/transfer_in/expense/external_payment/reversal), currency, amount, status, current_status/previous_status, balance_before, balance_after, description, `is_reversal`, `reversed_by` (self FK — the double-reversal guard), generic `source` (content_type/object_id — links an expense/external_payment back to the module that initiated it, e.g. `cash.CashRequest`) | `Branch`; generic to any app |
+| `Department` / `JobCategory` *(Phase D — `apps.departments`)* | Department: name, code, category choices. JobCategory: name, department FK. | tenant-scoped |
+| `DepartmentAssignment` *(Phase D — `apps.departments`)* | user (`accounts.User` FK, `OneToOne`), department FK, job_category FK — replaces a `department` FK directly on `Membership`, same cross-schema reasoning as `BranchAuthorization`; see §4 | tenant-scoped |
 
 ## 3. Data flow maps
 
@@ -55,13 +56,36 @@ Accounts & Branches is a **shared-schema module** (`apps.accounts` lives in `SHA
 - **Final destination**: A boolean allow/deny that gates whether a *different* module's write (approve a loan, process a fuel order, advance a clearance file) is allowed to proceed.
 - **Tenant isolation check**: Every check is scoped to `Membership.objects.filter(user=..., tenant=request.tenant, status='active')` — a user who's HOD at tenant A gets `None` back (and therefore `False` from every check) when evaluated against tenant B, since no Membership row exists there. Covered by `apps/accounts/tests/test_role_permissions.py::test_role_and_archetype_are_scoped_per_tenant_not_globally` and `::test_permission_classes_deny_when_membership_belongs_to_other_tenant`. Platform admins (`User.is_platform_admin`) bypass all three permission classes, matching the existing bypass in `IsTenantMember`.
 
+### Password reset — request and confirm
+
+**Implemented 2026-08-09 (Phase D).**
+
+- **Source**: `POST /api/v1/auth/password-reset/` (public apex, `AllowAny` — same territory as registration, no tenant context yet) → `POST /api/v1/auth/password-reset/confirm/`
+- **Used by / read by**: Django's stateless `PasswordResetTokenGenerator` (a salted hash over the user's pk/password-hash/`last_login` — no new model, no server-side stored token, so nothing to clean up or expire manually)
+- **Altered by / written to**: Request: nothing (the token is derivable on demand, never persisted). Confirm: `User.password` updated via `set_password()`, which itself changes the password hash the token was salted with — this is what makes the token single-use, not a separate "used" flag.
+- **Final destination**: Nowhere else — this is a closed loop between the two endpoints.
+- **Tenant isolation check**: N/A — `User` is shared-schema and password reset is inherently account-level, not tenant-level, matching how login itself works before a tenant is selected.
+- **Delivery note (not email)**: The token is logged server-side, not returned in the response (that would let response-shape leak which emails have accounts) and not delivered via `apps.notifications` (tenant-scoped; this runs pre-tenant-selection, and a multi-tenant user has no single "right" tenant to notify into anyway). No `EMAIL_BACKEND` is configured anywhere in this project — this is a deliberate, temporary stand-in, not a hidden gap; swap the log line for a real send the moment that infrastructure exists.
+
+### Department assignment — who belongs to which department
+
+**Implemented 2026-08-09 (Phase D).**
+
+- **Source**: `POST /api/v1/auth/team/bulk-update/` (`department_id` in the payload) — the only write path; there's no standalone "assign department" endpoint separate from bulk update
+- **Used by / read by**: `Department.get_employee_count(tenant)` and `UsersByDepartmentView` both read `DepartmentAssignment` filtered by department, then cross-check `Membership` for the *specific* tenant to confirm active status — see the tenant-isolation note below for why the second check is required
+- **Altered by / written to**: `DepartmentAssignment.objects.update_or_create(user=..., defaults={"department": ...})` — one row per user per tenant schema (enforced by `OneToOneField`, not a composite unique constraint, since the table itself is already scoped to one schema)
+- **Final destination**: `UsersByDepartmentView`, `Department.get_employee_count()` — both Phase D features that needed "who's in this department" answered
+- **Tenant isolation check**: `DepartmentAssignment` is tenant-scoped (own `apps.departments` app), so schema isolation alone stops a `department_id` from resolving cross-tenant. But `Department.get_employee_count()` also filters `Membership.status='active'` **for the specific `tenant` passed in**, not "any active membership anywhere" — `Membership` is shared-schema, so a user who's active in a different tenant but suspended in this one must not count here; the tenant-scoped `DepartmentAssignment` row alone isn't enough to establish that on its own.
+
 ## 4. Multi-tenancy considerations
 
-`User` and `Membership` are shared-schema (public) by design — this is correct and matches the login-before-schema-switch requirement. `Branch`, `BranchAuthorization`, and (Phase C) `BranchTransaction` are tenant-scoped (private schema) — decided in Phase B: a new `apps.branches` app, added to `TENANT_APPS` in `freightbase/settings/base.py`. `Department`/`JobCategory` (Phase D) still need their own placement decision when that phase starts.
+`User` and `Membership` are shared-schema (public) by design — this is correct and matches the login-before-schema-switch requirement. `Branch`, `BranchAuthorization`, `BranchTransaction` (Phase C), and `Department`/`JobCategory`/`DepartmentAssignment` (Phase D) are all tenant-scoped (private schema) — `apps.branches` (Phase B) and `apps.departments` (Phase D) are both `TENANT_APPS` entries in `freightbase/settings/base.py`.
 
 **`BranchAuthorization`, not a `User.authorized_branches` M2M (deviation from the original plan).** `phases.md` originally called for a `ManyToManyField` on `User`, mirroring Thosmamis. That doesn't port safely: `User` is shared-schema (its table, and any M2M through-table declared on it, lives in the public schema, visible identically from every tenant's connection), while `Branch` is tenant-scoped (a different physical table per tenant schema, same table *name* but different data). A M2M through-table in the public schema would have to store `branch_id` values that only resolve correctly against whichever tenant schema happens to be active on the connection at query time — there's no schema qualifier on the FK to pin it, so the relation is not just unfiltered, it's *meaningless* outside the request that created it. Instead, `BranchAuthorization` lives in `apps.branches` itself: each tenant gets its own physically separate `BranchAuthorization` table (via schema isolation, same as `Branch`), so a row can only ever reference that same tenant's own `Branch` rows — cross-tenant leakage isn't filtered against, it's structurally unrepresentable. `User.can_operate_in_branch()`/`get_accessible_branches()` still exist with the same signatures/behavior the original plan called for.
 
+**`DepartmentAssignment` follows the identical pattern (Phase D), for the identical reason.** A `department` FK directly on `Membership` would have the exact same cross-schema problem `BranchAuthorization` was built to avoid — `Membership` is shared-schema, `Department` is tenant-scoped. `DepartmentAssignment` (tenant-scoped, `OneToOneField` on `user`) keeps department assignment physically confined to the tenant schema it belongs to.
+
 ## 5. Known architectural decisions & trade-offs
 
-- **Driver fields on User vs. separate `fleet.Driver`**: undecided as of this writing — see `rules.md` and Module 4's docs. Affects whether `is_available_for_trip()`-style methods live here or in `fleet`.
+- **Driver fields on User vs. separate `fleet.Driver`**: resolved 2026-08-09 — `fleet.Driver` already exists as a complete, independent model; there was never a competing implementation on `User` to reconcile against. See `memory.md`.
 - **Role archetypes vs. custom per-tenant roles**: decided — fixed archetypes for launch, see `rules.md` §Tenant-configuration decisions for the reasoning.

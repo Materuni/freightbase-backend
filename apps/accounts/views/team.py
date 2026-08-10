@@ -86,6 +86,28 @@ class TeamMemberView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Last-approver protection (design.md §6, Module 1 Phase D): unlike
+        # Module 8's cash-request approval, Module 1's branch-transaction
+        # approval (IsHeadOfFinance) has no owner-bypass — the finance
+        # archetype is the *only* way to approve/reject a branch transaction
+        # at all. Losing the last active holder, via suspension or via
+        # reassignment away from 'finance', would leave that approval step
+        # with zero eligible people, not just fewer — so it's blocked the
+        # same way losing the last owner already is above.
+        loses_finance_archetype = (
+            m.archetype == "finance" and m.status == "active"
+            and ((new_status == "suspended") or (new_archetype and new_archetype != "finance"))
+        )
+        if loses_finance_archetype:
+            other_active_finance = Membership.objects.filter(
+                tenant=request.tenant, archetype="finance", status="active"
+            ).exclude(pk=m.pk)
+            if not other_active_finance.exists():
+                return Response(
+                    {"detail": "This workspace needs at least one active Finance-archetype member — branch-transaction approval would have no eligible approver left. Assign someone else first."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         if new_role:
             m.role = new_role
         if new_status in ["active", "suspended"]:

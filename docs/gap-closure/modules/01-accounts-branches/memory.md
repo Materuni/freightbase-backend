@@ -4,6 +4,48 @@
 
 ---
 
+### 2026-08-09 — Phase D (Department/JobCategory + fuller auth + user management) implemented — Module 1 essentially complete (Phase E remains, deliberately deferred)
+
+**Who/what:** agent, same session, immediately following the re-verification pass below.
+
+**What was built:**
+- `apps/departments/` (new `TENANT_APPS` app): `Department`, `JobCategory`, `DepartmentAssignment` (the `BranchAuthorization`-pattern junction, not a FK on `Membership` — see `architecture.md` §4), full CRUD viewsets.
+- `rest_framework_simplejwt.token_blacklist` added to `SHARED_APPS` + migrated. `LogoutView` (blacklists the refresh token; best-effort on an already-invalid token, matching Thosmamis's own reasoning for this specific endpoint — a logout should succeed from the client's perspective either way).
+- `PasswordResetRequestView`/`PasswordResetConfirmView` — a **real** implementation (Django's stateless `PasswordResetTokenGenerator`), replacing Thosmamis's complete stub. `VerifyTokenView`.
+- `apps/accounts/views/user_management.py`: `ChangePasswordView`, `UserRoleOptionsView`, `UsersByDepartmentView`, `UserBulkUpdateView`.
+- `TeamMemberView.patch()` extended with last-Finance-archetype-member protection, alongside the existing last-owner protection.
+- `AUTH_PASSWORD_VALIDATORS` (was unset project-wide — see the finding below).
+- `apps/departments/tests/test_department.py` (5) + `apps/accounts/tests/test_phase_d.py` (22).
+
+**Decisions made this phase** (beyond the driver-fields resolution and password-reset-is-a-stub finding already recorded below):
+- **Delivery for password reset ended up being neither in-app notifications nor the response body — a real design correction made mid-phase.** First attempt used `apps.notifications.notify()`, which failed immediately in testing: `Notification` is tenant-scoped, and this endpoint runs on the public apex before any tenant is selected — there's no single tenant schema to write into, and a multi-tenant user has no one "right" tenant anyway. Second attempt returned the token in the response, which failed a different way: doing that only when the email matched turns the response into an account-enumeration oracle (an attacker can tell registered emails from unregistered ones by whether a token comes back). Settled on: uniform response always, token logged server-side only. Test coverage derives the token independently (same stateless generator, called with the same inputs) rather than trying to exfiltrate it from logging, since test settings globally disable logging (`logging.disable(logging.CRITICAL)` in `freightbase/settings/testing.py`) — real production logs would have it; the test doesn't need to read it back through that particular pipe to prove the confirm endpoint works correctly.
+- **Last-approver protection covers Finance archetype only, not HOD.** Module 8's approval flow lets an Owner substitute for any missing approver; Module 1's own `IsHeadOfFinance` doesn't. Protecting HOD the same way would guard against a scenario that can't happen. See `design.md` §8.
+- **No separate deactivate/reactivate endpoints** — extended the existing `TeamMemberView.patch()` instead, since "deactivate a user" in a multi-tenant system can only sensibly mean "suspend their membership in this tenant," which that endpoint already does.
+
+**A real, separate infrastructure gap found and fixed in the same pass (RULES.md §7):** `AUTH_PASSWORD_VALIDATORS` was never set anywhere in this project — Django silently defaults it to `[]`, so every `validate_password()` call project-wide (not just this phase's two new ones) has always been a no-op. Added Django's standard four validators. Confirmed no other call site in the codebase depended on the old (non-)behavior before making the change.
+
+**Verification:** Full suite — 123 passed (96 from Module 8's completion + 22 accounts + 5 departments), 0 regressions.
+
+**Next steps:** Module 1 is functionally complete except Phase E, which is deliberately deferred (leave requests need a real business-priority conversation; client-overview ownership needs Module 2 to exist first — Module 2 doesn't yet). Per the program's master build order, Module 2 (Directory/Clients) is next.
+
+---
+
+### 2026-08-09 — Phase D re-verification pass, before any code written
+
+**Who/what:** agent, continuing straight from Module 8's completion into Phase D (the next unstarted phase in the program's master build order).
+
+**Git log check:** No commits touching `apps/accounts` in either repo since the last check.
+
+**Three findings from reading the live code directly, not trusting the docs:**
+
+1. **The driver-fields-on-User-vs-`fleet.Driver` question this doc (and Phase E) flagged as "undecided" is already resolved — in Freightbase's own code, not Thosmamis's.** `apps/fleet/models/driver.py` already has a complete, independent `Driver` model (`full_name`, `license_number`, `phone`, `assigned_vehicle` FK) with no relationship to `accounts.User` at all — a driver isn't a platform login account in Freightbase, just a personnel record Module 4 owns. There was never a competing "driver fields on User" implementation to reconcile against. Phase D's "driver creation" checklist item and Phase E's "resolve... with Module 4" item are both moot — corrected in `phases.md`.
+2. **Thosmamis's `UserDeactivateView` has no last-owner/last-approver protection at all** — only "can't deactivate yourself" and "can't deactivate a superuser." This doc's `design.md` §6 already anticipated this gap correctly and explicitly instructed building real protection using Freightbase's own `TeamMemberView.patch()` last-owner pattern, not porting Thosmamis's weaker version — so no correction needed here, just confirmation to follow the doc's existing instruction rather than Thosmamis's actual (weaker) behavior.
+3. **Thosmamis's password reset is a complete stub.** `PasswordResetRequestView`/`PasswordResetConfirmView` (`apps/accounts/views/auth_views.py`) are both `# TODO: Implement...` — no token is ever generated, no email is ever sent, and confirm never actually changes the password; both just return a canned success message. This can't be "ported" as done — it was never done in the source system either. Building it for real this phase using Django's stateless `PasswordResetTokenGenerator` (no new model needed) and delivering the token via the existing in-app notification system (`apps.notifications.services.notify`), since **no `EMAIL_BACKEND` is configured anywhere in this project** — that's a separate, genuine infrastructure gap, not something to silently paper over by pretending an email went out. Documented as a deliberate, honest scope boundary, not a hidden stub.
+
+**Recorded before writing code**, per `RULES.md` §1 step 5.
+
+---
+
 ### 2026-08-09 — Phase C addendum #2: `reversal` type + `is_reversal`/`reversed_by` (discovered while building Module 8 Phase B)
 
 **Who/what:** agent, continuing straight from Module 8 Phase 0/A/C into Phase B (bulk payment + cancellation), which needs to reverse a debit it already made.

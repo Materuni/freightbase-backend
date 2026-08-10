@@ -1,12 +1,18 @@
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import PasswordResetTokenGenerator
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.accounts.serializers import LoginSerializer, TenantRegistrationSerializer, ResolveWorkspaceSerializer
-from apps.accounts.models import Membership, LoginHandoff
+from apps.accounts.models import Membership, LoginHandoff, User
 
 
 class RegisterTenantView(APIView):
@@ -146,3 +152,104 @@ class MyWorkspacesView(APIView):
                 "is_current": bool(current_tenant and m.tenant_id == current_tenant.id),
             })
         return Response({"workspaces": workspaces})
+
+
+class LogoutView(APIView):
+    """Blacklist the refresh token, ending the session server-side (not just
+    discarded client-side — phases.md's Phase D explicitly calls for the
+    real thing). Best-effort on the blacklist call itself: an already-
+    invalid/expired/reused token still gets treated as a successful logout,
+    since the client's actual goal (end up logged out) is achieved either
+    way — matching Thosmamis's same reasoning for this specific endpoint."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        refresh_token = request.data.get("refresh")
+        if not refresh_token:
+            return Response({"detail": "refresh is required."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            RefreshToken(refresh_token).blacklist()
+        except TokenError:
+            pass
+        return Response({"detail": "Logged out."}, status=status.HTTP_200_OK)
+
+
+class PasswordResetRequestView(APIView):
+    """Real implementation, unlike Thosmamis's (see
+    docs/gap-closure/modules/01-accounts-branches/memory.md's 2026-08-09
+    finding: Thosmamis's version is a TODO-stub that never generates a
+    token or sends anything). Uses Django's stateless
+    PasswordResetTokenGenerator — no new model needed, the token is a
+    salted hash over the user's pk/password-hash/last_login, so it self-
+    invalidates once used or once the password changes.
+
+    Delivery: **not** the in-app notification system (`apps.notifications`)
+    — that model is tenant-scoped, and this endpoint runs on the public
+    apex, before any tenant schema is selected (same territory as
+    `ResolveWorkspaceView`/registration); there is no single tenant schema
+    to write a Notification into, and a user with several tenant
+    memberships has no single "right" one to pick either. With no
+    `EMAIL_BACKEND` configured anywhere in this project (a real, separate
+    infrastructure gap — not something to paper over here), the token is
+    logged server-side instead — *not* returned in the response, which
+    would let an attacker distinguish a registered email from an
+    unregistered one by whether the response carries a token (defeating
+    the whole point of the uniform response below). This is a deliberate,
+    temporary stand-in for "email the user a link"; swap the log line for
+    an actual email send the moment `EMAIL_BACKEND` exists."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        import logging
+        logger = logging.getLogger(__name__)
+
+        email = str(request.data.get("email", "")).strip()
+        user = User.objects.filter(email__iexact=email).first() if email else None
+        if user is not None:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = PasswordResetTokenGenerator().make_token(user)
+            logger.info("Password reset requested for user %s: uid=%s token=%s", user.pk, uid, token)
+        # Always the same response, whether or not the email matched --
+        # don't let response shape leak which emails have accounts here.
+        return Response({"detail": "If an account exists with this email, reset instructions have been sent."})
+
+
+class PasswordResetConfirmView(APIView):
+    """Actually changes the password, unlike Thosmamis's stub — see
+    PasswordResetRequestView's docstring."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        uidb64 = request.data.get("uid")
+        token = request.data.get("token")
+        new_password = request.data.get("new_password")
+        if not (uidb64 and token and new_password):
+            return Response({"detail": "uid, token, and new_password are required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            uid = force_str(urlsafe_base64_decode(uidb64))
+            user = User.objects.get(pk=uid)
+        except (User.DoesNotExist, ValueError, TypeError, OverflowError, DjangoValidationError):
+            return Response({"detail": "Invalid reset link."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not PasswordResetTokenGenerator().check_token(user, token):
+            return Response({"detail": "Invalid or expired reset link."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            validate_password(new_password, user=user)
+        except DjangoValidationError as e:
+            return Response({"detail": e.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(new_password)
+        user.save(update_fields=["password"])
+        return Response({"detail": "Password reset successful."})
+
+
+class VerifyTokenView(APIView):
+    """A valid access token gets past IsAuthenticated at all — reaching this
+    view's 200 response *is* the verification; there's nothing further to
+    check."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response({"valid": True, "username": request.user.get_username(), "email": request.user.email})

@@ -1,0 +1,340 @@
+"""Module 1 / Phase D — auth completion (logout/password-reset/verify-token)
+and user management (last-approver protection, change-password, bulk
+update, by-department, role-options)."""
+from django.contrib.auth.tokens import PasswordResetTokenGenerator
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
+from django_tenants.utils import schema_context
+from rest_framework.test import APIRequestFactory, force_authenticate
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+from rest_framework_simplejwt.tokens import RefreshToken
+import pytest
+
+from apps.accounts.models import Membership, User
+from apps.accounts.views.auth import (
+    LogoutView, PasswordResetConfirmView, PasswordResetRequestView, VerifyTokenView,
+)
+from apps.accounts.views.team import TeamMemberView
+from apps.accounts.views.user_management import (
+    ChangePasswordView, UserBulkUpdateView, UserRoleOptionsView, UsersByDepartmentView,
+)
+from apps.tenants.models import Tenant
+
+pytestmark = pytest.mark.django_db
+
+
+def make_tenant(schema_name):
+    return Tenant.objects.create(schema_name=schema_name, name=schema_name)
+
+
+def make_user(username, *, password="orig-pw-12345"):
+    return User.objects.create_user(username=username, email=f"{username}@example.com", password=password)
+
+
+def make_membership(user, tenant, *, role="staff", archetype="none", status="active"):
+    return Membership.objects.create(user=user, tenant=tenant, role=role, archetype=archetype, status=status)
+
+
+def call(view_cls, method_map, user=None, tenant=None, pk=None, data=None, authenticated=True):
+    """`method_map` is only used to pick which HTTP verb to send — every
+    view here is a plain APIView (not a ViewSet), so as_view() takes no
+    dict argument the way a ViewSet's does."""
+    http_method = list(method_map)[0]
+    req = getattr(APIRequestFactory(), http_method)("/", data or {}, format="json")
+    if tenant is not None:
+        req.tenant = tenant
+    if authenticated and user is not None:
+        force_authenticate(req, user=user)
+    view = view_cls.as_view()
+    return view(req, pk=str(pk)) if pk is not None else view(req)
+
+
+# ── Logout ──────────────────────────────────────────────────────────────
+
+def test_logout_blacklists_refresh_token():
+    user = make_user("logout_user")
+    refresh = RefreshToken.for_user(user)
+    resp = call(LogoutView, {"post": "post"}, user, data={"refresh": str(refresh)})
+    assert resp.status_code == 200
+    jti = refresh["jti"]
+    outstanding = OutstandingToken.objects.get(jti=jti)
+    assert BlacklistedToken.objects.filter(token=outstanding).exists()
+
+
+def test_logout_missing_refresh_returns_400():
+    user = make_user("logout_missing_user")
+    resp = call(LogoutView, {"post": "post"}, user, data={})
+    assert resp.status_code == 400
+
+
+def test_logout_invalid_refresh_still_returns_200():
+    """Best-effort: the client's goal (end up logged out) succeeds either way."""
+    user = make_user("logout_invalid_user")
+    resp = call(LogoutView, {"post": "post"}, user, data={"refresh": "not-a-real-token"})
+    assert resp.status_code == 200
+
+
+def test_logout_requires_authentication():
+    resp = call(LogoutView, {"post": "post"}, authenticated=False, data={"refresh": "x"})
+    assert resp.status_code == 401
+
+
+# ── Password reset (real implementation, not Thosmamis's stub) ──────────
+
+def test_password_reset_request_has_uniform_response_for_existing_and_missing_email():
+    """The response must not differ by whether the email matched — that
+    would be an account-enumeration oracle. The token itself is logged
+    server-side, not returned in the response (see PasswordResetRequestView's
+    docstring); test coverage of the token round-trip below derives its own
+    token the same stateless way the view does, rather than trying to
+    exfiltrate it through logging (which the test settings globally disable)."""
+    user = make_user("pwreset_request_user")
+    resp = call(PasswordResetRequestView, {"post": "post"}, authenticated=False, data={"email": user.email})
+    resp2 = call(PasswordResetRequestView, {"post": "post"}, authenticated=False, data={"email": "nobody@example.com"})
+    assert resp.status_code == resp2.status_code == 200
+    assert resp.data == resp2.data
+
+
+def _reset_uid_and_token(user):
+    """The exact same, stateless derivation PasswordResetRequestView uses —
+    valid to compute independently since it depends only on the user's own
+    pk/password-hash/last_login, not on any server-side stored state."""
+    uid = urlsafe_base64_encode(force_bytes(user.pk))
+    token = PasswordResetTokenGenerator().make_token(user)
+    return uid, token
+
+
+def test_password_reset_full_flow_changes_password():
+    user = make_user("pwreset_flow_user", password="old-password-123")
+    uid, token = _reset_uid_and_token(user)
+
+    confirm_resp = call(PasswordResetConfirmView, {"post": "post"}, authenticated=False, data={
+        "uid": uid, "token": token, "new_password": "brand-new-password-456",
+    })
+    assert confirm_resp.status_code == 200
+
+    user.refresh_from_db()
+    assert user.check_password("brand-new-password-456")
+    assert not user.check_password("old-password-123")
+
+
+def test_password_reset_confirm_rejects_invalid_token():
+    user = make_user("pwreset_bad_token_user")
+    uid, _real_token = _reset_uid_and_token(user)
+    resp = call(PasswordResetConfirmView, {"post": "post"}, authenticated=False, data={
+        "uid": uid, "token": "totally-invalid-token", "new_password": "brand-new-password-456",
+    })
+    assert resp.status_code == 400
+    user.refresh_from_db()
+    assert user.check_password("orig-pw-12345")
+
+
+def test_password_reset_confirm_rejects_weak_password():
+    user = make_user("pwreset_weak_pw_user")
+    uid, token = _reset_uid_and_token(user)
+    resp = call(PasswordResetConfirmView, {"post": "post"}, authenticated=False, data={
+        "uid": uid, "token": token, "new_password": "123",
+    })
+    assert resp.status_code == 400
+    user.refresh_from_db()
+    assert user.check_password("orig-pw-12345")
+
+
+def test_password_reset_token_is_single_use():
+    user = make_user("pwreset_single_use_user")
+    uid, token = _reset_uid_and_token(user)
+    first = call(PasswordResetConfirmView, {"post": "post"}, authenticated=False, data={
+        "uid": uid, "token": token, "new_password": "brand-new-password-456",
+    })
+    assert first.status_code == 200
+
+    second = call(PasswordResetConfirmView, {"post": "post"}, authenticated=False, data={
+        "uid": uid, "token": token, "new_password": "yet-another-password-789",
+    })
+    assert second.status_code == 400  # token invalidated by the password change above
+
+
+# ── Verify token ────────────────────────────────────────────────────────
+
+def test_verify_token_authenticated_returns_valid():
+    user = make_user("verify_token_user")
+    resp = call(VerifyTokenView, {"get": "get"}, user)
+    assert resp.status_code == 200
+    assert resp.data["valid"] is True
+
+
+def test_verify_token_unauthenticated_is_401():
+    resp = call(VerifyTokenView, {"get": "get"}, authenticated=False)
+    assert resp.status_code == 401
+
+
+# ── Change password (self-service) ───────────────────────────────────────
+
+def test_change_password_success():
+    user = make_user("change_pw_user", password="old-password-123")
+    resp = call(ChangePasswordView, {"post": "post"}, user, data={
+        "current_password": "old-password-123", "new_password": "new-password-456",
+    })
+    assert resp.status_code == 200
+    user.refresh_from_db()
+    assert user.check_password("new-password-456")
+
+
+def test_change_password_rejects_wrong_current_password():
+    user = make_user("change_pw_wrong_user", password="old-password-123")
+    resp = call(ChangePasswordView, {"post": "post"}, user, data={
+        "current_password": "totally-wrong", "new_password": "new-password-456",
+    })
+    assert resp.status_code == 400
+    user.refresh_from_db()
+    assert user.check_password("old-password-123")
+
+
+# ── Last-approver protection (TeamMemberView) ────────────────────────────
+
+def test_cannot_suspend_the_only_finance_archetype_member():
+    tenant = make_tenant("t_last_finance")
+    owner = make_user("last_finance_owner")
+    make_membership(owner, tenant, role="owner")
+    finance_user = make_user("last_finance_member")
+    finance_membership = make_membership(finance_user, tenant, archetype="finance")
+
+    with schema_context(tenant.schema_name):
+        resp = call(TeamMemberView, {"patch": "patch"}, owner, tenant, pk=finance_membership.pk, data={"status": "suspended"})
+    assert resp.status_code == 400
+    finance_membership.refresh_from_db()
+    assert finance_membership.status == "active"
+
+
+def test_can_suspend_finance_member_when_another_exists():
+    tenant = make_tenant("t_finance_backup")
+    owner = make_user("finance_backup_owner")
+    make_membership(owner, tenant, role="owner")
+    finance_a = make_user("finance_backup_a")
+    finance_b = make_user("finance_backup_b")
+    m_a = make_membership(finance_a, tenant, archetype="finance")
+    make_membership(finance_b, tenant, archetype="finance")
+
+    with schema_context(tenant.schema_name):
+        resp = call(TeamMemberView, {"patch": "patch"}, owner, tenant, pk=m_a.pk, data={"status": "suspended"})
+    assert resp.status_code == 200
+
+
+def test_cannot_reassign_the_only_finance_archetype_member_away():
+    tenant = make_tenant("t_last_finance_reassign")
+    owner = make_user("last_finance_reassign_owner")
+    make_membership(owner, tenant, role="owner")
+    finance_user = make_user("last_finance_reassign_member")
+    finance_membership = make_membership(finance_user, tenant, archetype="finance")
+
+    with schema_context(tenant.schema_name):
+        resp = call(TeamMemberView, {"patch": "patch"}, owner, tenant, pk=finance_membership.pk, data={"archetype": "hod"})
+    assert resp.status_code == 400
+    finance_membership.refresh_from_db()
+    assert finance_membership.archetype == "finance"
+
+
+# ── Bulk update ────────────────────────────────────────────────────────────
+
+def test_bulk_update_role_and_archetype():
+    tenant = make_tenant("t_bulk_update")
+    owner = make_user("bulk_update_owner")
+    make_membership(owner, tenant, role="owner")
+    staff_a = make_user("bulk_update_staff_a")
+    staff_b = make_user("bulk_update_staff_b")
+    m_a = make_membership(staff_a, tenant)
+    m_b = make_membership(staff_b, tenant)
+
+    with schema_context(tenant.schema_name):
+        resp = call(UserBulkUpdateView, {"post": "post"}, owner, tenant, data={
+            "membership_ids": [str(m_a.pk), str(m_b.pk)], "archetype": "finance",
+        })
+    assert resp.status_code == 200
+    m_a.refresh_from_db()
+    m_b.refresh_from_db()
+    assert m_a.archetype == "finance"
+    assert m_b.archetype == "finance"
+
+
+def test_bulk_update_rejects_when_it_would_remove_last_owner():
+    tenant = make_tenant("t_bulk_owner_guard")
+    owner = make_user("bulk_owner_guard_owner")
+    m_owner = make_membership(owner, tenant, role="owner")
+
+    with schema_context(tenant.schema_name):
+        resp = call(UserBulkUpdateView, {"post": "post"}, owner, tenant, data={
+            "membership_ids": [str(m_owner.pk)], "role": "staff",
+        })
+    assert resp.status_code == 400
+    m_owner.refresh_from_db()
+    assert m_owner.role == "owner"
+
+
+def test_bulk_update_assigns_department():
+    tenant = make_tenant("t_bulk_department")
+    owner = make_user("bulk_department_owner")
+    make_membership(owner, tenant, role="owner")
+    staff = make_user("bulk_department_staff")
+    m_staff = make_membership(staff, tenant)
+
+    with schema_context(tenant.schema_name):
+        from apps.departments.models import Department, DepartmentAssignment
+        dept = Department.objects.create(name="Ops", code="OPS")
+
+        resp = call(UserBulkUpdateView, {"post": "post"}, owner, tenant, data={
+            "membership_ids": [str(m_staff.pk)], "department_id": str(dept.id),
+        })
+        assert resp.status_code == 200
+        assert DepartmentAssignment.objects.get(user=staff).department_id == dept.id
+
+
+def test_bulk_update_denied_for_regular_staff():
+    tenant = make_tenant("t_bulk_denied")
+    staff = make_user("bulk_denied_staff")
+    m_staff = make_membership(staff, tenant)
+
+    with schema_context(tenant.schema_name):
+        resp = call(UserBulkUpdateView, {"post": "post"}, staff, tenant, data={
+            "membership_ids": [str(m_staff.pk)], "archetype": "finance",
+        })
+    assert resp.status_code == 403
+
+
+# ── By-department / role-options ─────────────────────────────────────────
+
+def test_users_by_department_lists_only_active_members_of_that_department():
+    tenant = make_tenant("t_by_department")
+    owner = make_user("by_department_owner")
+    make_membership(owner, tenant, role="owner")
+    in_dept = make_user("by_department_in")
+    make_membership(in_dept, tenant)
+    other_dept = make_user("by_department_other")
+    make_membership(other_dept, tenant)
+
+    with schema_context(tenant.schema_name):
+        from apps.departments.models import Department, DepartmentAssignment
+        dept = Department.objects.create(name="Finance", code="FIN")
+        other = Department.objects.create(name="Ops", code="OPS")
+        DepartmentAssignment.objects.create(user=in_dept, department=dept)
+        DepartmentAssignment.objects.create(user=other_dept, department=other)
+
+        req = APIRequestFactory().get("/")
+        req.tenant = tenant
+        force_authenticate(req, user=owner)
+        resp = UsersByDepartmentView.as_view()(req, department_id=str(dept.id))
+        usernames = {row["username"] for row in resp.data}
+        assert usernames == {"by_department_in"}
+
+
+def test_role_options_returns_role_and_archetype_choices():
+    tenant = make_tenant("t_role_options")
+    staff = make_user("role_options_staff")
+    make_membership(staff, tenant)
+
+    with schema_context(tenant.schema_name):
+        resp = call(UserRoleOptionsView, {"get": "get"}, staff, tenant)
+    assert resp.status_code == 200
+    role_values = {r["value"] for r in resp.data["roles"]}
+    archetype_values = {a["value"] for a in resp.data["archetypes"]}
+    assert {"owner", "admin", "staff", "viewer"} <= role_values
+    assert {"none", "hod", "finance"} <= archetype_values

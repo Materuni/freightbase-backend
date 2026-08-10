@@ -43,19 +43,20 @@ This is the authoritative, checkbox-driven implementation tracker for this modul
 - [x] Data flow maps for deposit and transfer confirmed accurate in `architecture.md` against the actual implementation (update if it diverged from the plan) — updated; the destination-lock fix is now reflected there.
 
 ## Phase D — Department / JobCategory + fuller auth + user management
-**Status:** not started
+**Status:** complete (2026-08-09)
 **Depends on:** Phase A (role layer for gating)
 
-- [ ] `Department`/`JobCategory` models (tenant-scoped) with category choices, full CRUD views
-- [ ] Auth endpoints: logout (token blacklist), password reset request/confirm, verify token
-- [ ] User-management views: deactivate/reactivate (apply last-owner/last-approver protection per `design.md` §6), change password, bulk update, list-by-department, role options, driver creation
-- [ ] Tests for each
+- [x] `Department`/`JobCategory` models (tenant-scoped) with category choices, full CRUD views — new `apps.departments` app; user↔department assignment via a new tenant-scoped `DepartmentAssignment` junction, not a FK on `Membership` (same cross-schema reasoning as `BranchAuthorization` — see `memory.md`).
+- [x] Auth endpoints: logout (token blacklist), password reset request/confirm, verify token — `rest_framework_simplejwt.token_blacklist` added to `SHARED_APPS`. Password reset is a **real** implementation (Django's stateless `PasswordResetTokenGenerator`), unlike Thosmamis's TODO-stub — see `memory.md`. Delivery is server-side logging, not email (no `EMAIL_BACKEND` configured anywhere in this project) or in-app notification (that model is tenant-scoped; this endpoint runs pre-tenant-selection).
+- [x] User-management views: deactivate/reactivate (apply last-owner/last-approver protection per `design.md` §6), change password, bulk update, list-by-department, role options — last-approver protection extends the existing `TeamMemberView.patch()` last-owner guard to also cover the last active Finance-archetype member (the one role Module 1's own approval flow has no owner-bypass for). Bulk update applies the same guards to a whole batch atomically.
+- [x] ~~driver creation~~ — **removed 2026-08-09, moot**: `fleet.Driver` already exists as a complete, independent model with no relationship to `accounts.User`; there's no User-management driver-creation concern to build. See `memory.md`.
+- [x] Tests for each — `apps/departments/tests/test_department.py` (5) + `apps/accounts/tests/test_phase_d.py` (22): logout/blacklist, full password-reset round-trip (including single-use and weak-password rejection), verify-token, change-password, last-approver protection (positive and negative), bulk update (including the owner/finance guard and department assignment), by-department, role-options, cross-tenant isolation for Department/DepartmentAssignment.
 
-## Phase E — Driver fields, leave requests, client overview (deferred — see prd.md §2 scope)
+## Phase E — Leave requests, client overview (deferred — see prd.md §2 scope)
 **Status:** not started, deliberately deferred
-**Depends on:** Phase A; Module 4 (driver-field placement decision); Module 2 (client overview ownership)
+**Depends on:** Module 2 (client overview ownership)
 
-- [ ] Resolve driver-fields-on-User-vs-fleet.Driver overlap with Module 4
+- [x] ~~Resolve driver-fields-on-User-vs-fleet.Driver overlap with Module 4~~ — **resolved 2026-08-09, no action needed**: `fleet.Driver` already exists independently; there was never a competing User-level implementation to reconcile. See `memory.md`.
 - [ ] Leave request model + full two-step approval→payment workflow with state guards + pending-approvals/approved-unpaid list views
 - [ ] Client 360 / overview endpoint — cross-reference Module 2, decide ownership
 

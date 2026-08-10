@@ -1,7 +1,7 @@
 # Module 1: Accounts & Branches — PRD
 
-**Status:** 🟡 Partial — Phases A (role-permission layer), B (Branch model + access control), and C (transaction ledger) complete; org structure and fuller auth/user management (Phases D–E) not started
-**Last verified against live code:** 2026-08-09, deep audit pass (models + views + serializers read directly in both repos); Phases A, B, and C implemented same day
+**Status:** 🟡 Partial — Phases A (role-permission layer), B (Branch model + access control), C (transaction ledger), and D (org structure + fuller auth/user management) complete; only Phase E (deliberately deferred — leave requests, client overview) remains.
+**Last verified against live code:** 2026-08-09, deep audit pass (models + views + serializers read directly in both repos); Phases A–D implemented same day
 
 ## 1. Why this module matters
 
@@ -19,7 +19,7 @@ Second, **the Branch model and its transaction ledger.** Branches hold the actua
 - Branch transaction ledger: deposits, transfers, Finance-HOD approval workflow, balance snapshotting
 - Department/JobCategory org structure
 - Auth surface completion (logout, password reset, token verify)
-- User management views (deactivate/reactivate, bulk update, driver creation, etc.)
+- User management views (deactivate/reactivate, bulk update, change password, list-by-department, role options — no driver creation, see `phases.md` Phase D)
 
 **Explicitly out of scope for this round (tracked, not forgotten):**
 - Leave requests full workflow — real feature, lower business criticality, deferred to a later phase (see `phases.md` Phase E)
@@ -35,11 +35,11 @@ Second, **the Branch model and its transaction ledger.** Branches hold the actua
 
 ## 4. Acceptance criteria
 
-- [ ] A tenant can create branches, assign users to them, and see per-branch multi-currency balances.
-- [ ] A branch deposit or transfer requires Finance-HOD approval, correctly updates balances with an auditable before/after trail, and can't be pushed negative even under concurrent requests.
-- [ ] Approval-eligibility checks (HOD/Finance/MD-equivalent) work, are covered by tests, and are reusable by other modules' approval views (Cash, Finance, Fuel) — not reimplemented ad hoc per module.
-- [ ] Every downstream module doc that currently says "blocked by Module 1" can proceed without further changes here.
-- [ ] Password reset, logout (token invalidated, not just discarded client-side), and token-verify all work.
+- [x] A tenant can create branches, assign users to them, and see per-branch multi-currency balances. (Phase B)
+- [x] A branch deposit or transfer requires Finance-HOD approval, correctly updates balances with an auditable before/after trail, and can't be pushed negative even under concurrent requests. (Phase C)
+- [x] Approval-eligibility checks (HOD/Finance/MD-equivalent) work, are covered by tests, and are reusable by other modules' approval views (Cash, Finance, Fuel) — not reimplemented ad hoc per module. (Phase A; reused as-is by Module 8's Phases 0/A/B, no ad hoc reimplementation needed)
+- [x] Every downstream module doc that currently says "blocked by Module 1" can proceed without further changes here. (Module 8 already fully built on this role layer + Branch/ledger with no changes needed here)
+- [x] Password reset, logout (token invalidated, not just discarded client-side), and token-verify all work. (Phase D, 2026-08-09)
 
 ## 5. Dependencies
 
@@ -50,7 +50,7 @@ Second, **the Branch model and its transaction ledger.** Branches hold the actua
 | Blocks | Why |
 |---|---|
 | Module 3 (Operations/Clearance) | Status-update authorization (Declaration-HOD / current-holder rule) needs the role layer |
-| Module 4 (Fleet/Transportation) | Multiple approval-gated actions need the role layer; driver-fields-on-User decision needs resolving here first |
+| Module 4 (Fleet/Transportation) | Multiple approval-gated actions need the role layer. (Driver-fields placement resolved 2026-08-09 — `fleet.Driver` already exists independently; nothing to reconcile — see `memory.md`.) |
 | Module 5 (Finance/Payroll) | Loan/advance/fine approval chains need the role layer |
 | Module 6 (Fuel Management) | Order approval workflow needs the role layer |
 | Module 8 (Cash Management) | **Cannot validate or debit real money without Branch existing** — see Module 8's `prd.md` §1 |
