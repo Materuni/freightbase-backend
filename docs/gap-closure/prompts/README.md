@@ -14,7 +14,7 @@ This folder has ready-to-paste prompts for running actual implementation work th
 
 Every prompt file ends with an instruction to open and start the *next* prompt in the build order as soon as its own phase-completion gate is cleared, in the same Claude Code session. The `gap-closure-module-workflow` skill carries this same order too — saying "continue the gap-closure chain" works exactly the same as pasting the next file below, and is the more reliable trigger since it doesn't depend on remembering which file comes next.
 
-**Progress so far (update this as steps clear):** Steps 1–10 are done — Module 1 Phases A–D, Module 8 Phases 0/A/B/C, Module 2 Phase A, Module 4 Phase A. Step 11 (the structural refactor) is next, discovered when Module 4 Phase A's code turned out to be living inside `apps.operations` alongside clearance rather than in its own app — see `structural/split-operations-into-transportation-and-clearance.md`.
+**Progress so far (update this as steps clear):** Steps 1–12 are done, and step 14 is now partially done too — Module 1 Phases A–D, Module 8 Phases 0/A/B/C, Module 2 Phase A, Module 4 Phases A–C, the `apps.operations` structural split, and Module 3 Phases A–D (all local commits, not pushed). **Note:** Module 3 Phases B–D and Module 4 Phases B–C were each built once against a wrong local Thosmamis checkout (`Backend/thosma-mis`, stale, differently-remoted from the correct `Backend/thosmamis_backend`), caught mid-Phase-C, reset with `git reset --hard` back to the structural-split commit, and redone correctly — see both modules' `memory.md`/`rules.md` for the full account. Step 13 (accounts Phase E) remains deliberately deferred. Next actionable step: Module 4 Phase D (trip financials & contracts — partially blocked on Module 5).
 
 1. `01-accounts-branches/phase-A.md` — role-permission layer, blocks everything else — ✅ done
 2. `01-accounts-branches/phase-B.md` — Branch model — ✅ done
@@ -26,10 +26,10 @@ Every prompt file ends with an instruction to open and start the *next* prompt i
 8. `01-accounts-branches/phase-D.md` — Department/JobCategory + fuller auth — ✅ done
 9. `other-modules/02-directory-clients.md` — Phase A done; Phase B (Client 360) blocked on Module 5 not existing
 10. `other-modules/04-fleet-transportation.md` — Phase A done (trip lifecycle state machine)
-11. **`structural/split-operations-into-transportation-and-clearance.md`** — split `apps.operations` into `apps.transportation` and `apps.clearance` (matching Thosmamis's real app boundaries, `apps.fleet` stays untouched) before Module 3 or Module 4 goes any further
-12. `other-modules/03-operations-clearance.md` — now inside `apps.clearance`
-13. `01-accounts-branches/phase-E.md` — deferred driver/leave/client-overview work
-14. Module 4 Phases B–D (vehicle compliance, driver depth, trip financials) — now inside `apps.transportation`
+11. `structural/split-operations-into-transportation-and-clearance.md` — split `apps.operations` into `apps.transportation` and `apps.clearance`, `apps.fleet` untouched — ✅ done
+12. `other-modules/03-operations-clearance.md` — now inside `apps.clearance` — ✅ done, all Phases A–D, feature-complete for documented scope
+13. `01-accounts-branches/phase-E.md` — deferred driver/leave/client-overview work (not started, deliberately deferred — skip unless a human decides to pick it up)
+14. Module 4 Phases B–D (vehicle compliance, driver depth, trip financials) — now inside `apps.transportation` — Phases B (vehicle compliance) and C (driver license depth) ✅ done; **Phase D is the next actionable step** (partially blocked on Module 5 for the invoice-line-item half)
 15. `other-modules/05-finance-payroll.md`
 16. `other-modules/06-fuel-management.md`
 17. `other-modules/07-bond.md`
