@@ -62,7 +62,7 @@ Don't start writing implementation code against a flat-file module without first
 
 | # | Module | Status | Owner | Doc |
 |---|---|---|---|---|
-| 1 | Accounts & Branches | 🟢 Essentially complete — Phases A–D (role layer, Branch model, transaction ledger, org structure/fuller auth) done; only Phase E remains, deliberately deferred (leave requests, client overview) | _unassigned_ | [modules/01-accounts-branches/](modules/01-accounts-branches/phases.md) |
+| 1 | Accounts & Branches | 🟢 Feature-complete for documented scope — Phases A–E (role layer, Branch model, transaction ledger, org structure/fuller auth, leave requests) all done | _unassigned_ | [modules/01-accounts-branches/](modules/01-accounts-branches/phases.md) |
 | 2 | Directory (Clients) | 🟢 Feature-complete for documented scope — Phase A (model depth) and Phase B (Client 360, now that Modules 3/4/5 have depth) both done | _unassigned_ | [modules/02-directory-clients/](modules/02-directory-clients/phases.md) |
 | 3 | Operations (Clearance) | 🟢 Feature-complete for documented scope — Phases A–D all done. `submit`/`transfer` re-verified as real in Thosmamis but deliberately not built (same reason as the standing "no `FileTransfer`" decision) — see the module's `rules.md`, not a gap | _unassigned_ | [modules/03-operations-clearance/](modules/03-operations-clearance/phases.md) |
 | 4 | Fleet (Transportation) | 🟢 Feature-complete for documented scope — Phases A (trip lifecycle), B (vehicle compliance), C (driver license depth), and D (trip financials & contracts) all done | _unassigned_ | [modules/04-fleet-transportation/](modules/04-fleet-transportation/phases.md) |

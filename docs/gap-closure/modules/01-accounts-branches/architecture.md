@@ -89,3 +89,13 @@ Accounts & Branches is a **shared-schema module** (`apps.accounts` lives in `SHA
 
 - **Driver fields on User vs. separate `fleet.Driver`**: resolved 2026-08-09 — `fleet.Driver` already exists as a complete, independent model; there was never a competing implementation on `User` to reconcile against. See `memory.md`.
 - **Role archetypes vs. custom per-tenant roles**: decided — fixed archetypes for launch, see `rules.md` §Tenant-configuration decisions for the reasoning.
+
+## 6. `LeaveRequest` (Phase E, 2026-08-11) — same shared-vs-tenant-schema reasoning, one more model
+
+`LeaveRequest` follows the identical placement logic §4 already establishes for `BranchAuthorization`/`DepartmentAssignment`: it's conceptually "Module 1" (an employee/HR record), but it references a tenant-scoped `branches.Branch` for payment, so it cannot live in shared-schema `apps.accounts` alongside `User`. Rather than invent a new tenant-scoped app for one model, it was placed in `apps.finance` (already `TENANT_APPS`, already holding the structurally identical `Salary`/`Loan`/`AdvanceSalaryRequest` — same approve-then-branch-pay shape). This is a deliberate exception to "Module 1's code lives in Module 1's docs' obvious app" — the model belongs to this module's scope even though its code lives in another module's app, same as `BranchAuthorization` living in `apps.branches` rather than `apps.accounts`.
+
+- **Source:** `POST /api/v1/finance/leave-requests/{id}/{approve|reject|pay}/`
+- **Used by:** nothing downstream yet
+- **Altered by:** `LeaveRequest.approve()`/`reject()`/`process_payment()` — real branch debit via `select_for_update`/`BranchTransaction`, only when `amount > 0`
+- **Final destination:** `finance_leaverequest` table, tenant schema; `branches_branch.balance_<currency>`; `branches_branchtransaction` (new row, only if `amount > 0`)
+- **Tenant isolation check:** tenant-scoped by schema; confirmed by test

@@ -52,15 +52,22 @@ This is the authoritative, checkbox-driven implementation tracker for this modul
 - [x] ~~driver creation~~ — **removed 2026-08-09, moot**: `fleet.Driver` already exists as a complete, independent model with no relationship to `accounts.User`; there's no User-management driver-creation concern to build. See `memory.md`.
 - [x] Tests for each — `apps/departments/tests/test_department.py` (5) + `apps/accounts/tests/test_phase_d.py` (22): logout/blacklist, full password-reset round-trip (including single-use and weak-password rejection), verify-token, change-password, last-approver protection (positive and negative), bulk update (including the owner/finance guard and department assignment), by-department, role-options, cross-tenant isolation for Department/DepartmentAssignment.
 
-## Phase E — Leave requests, client overview (deferred — see prd.md §2 scope)
-**Status:** not started, deliberately deferred
-**Depends on:** Module 2 (client overview ownership)
+## Phase E — Leave requests, client overview
+**Status:** ✅ Done (2026-08-11)
+**Depends on:** Module 2 (client overview ownership) — resolved: Module 2 owns Client 360, built in its own Phase B
 
 - [x] ~~Resolve driver-fields-on-User-vs-fleet.Driver overlap with Module 4~~ — **resolved 2026-08-09, no action needed**: `fleet.Driver` already exists independently; there was never a competing User-level implementation to reconcile. See `memory.md`.
-- [ ] Leave request model + full two-step approval→payment workflow with state guards + pending-approvals/approved-unpaid list views
-- [ ] Client 360 / overview endpoint — cross-reference Module 2, decide ownership
+- [x] `LeaveRequest` model + full two-step approval→payment workflow with state guards + pending-approvals/approved-unpaid list views — **built in `apps.finance`, not `apps.accounts`**: Freightbase's `apps.accounts` is `SHARED_APPS` (public schema), and a per-tenant record referencing a tenant-scoped `Branch` cannot live there. See `rules.md`.
+- [x] Client 360 / overview endpoint — **ownership resolved: Module 2**. Built there in Module 2's own Phase B (2026-08-11), once Modules 3/4/5 reached sufficient depth to aggregate from. No work needed on this module's side beyond this resolution note.
 
 ---
 
 ## Cumulative acceptance criteria (all phases)
-See `prd.md` §4 — do not mark the module complete in `README.md` until every item there is checked and every phase above has cleared its gate per `RULES.md` §3.
+See `prd.md` §4 — do not mark the module complete in `README.md` until every item there is checked and every phase above has cleared its gate per `RULES.md` §3. All phases (A–E) are now done — see `README.md`'s tracker row.
+
+## Verification checklist (Phase E, 2026-08-11)
+
+- [x] Re-checked `README.md`: Module 2 reached 🟢 (Phase B/Client 360 done) — the Phase E block genuinely cleared
+- [x] Read Thosmamis's `apps/accounts/models/leave_request.py` and `views/leave_request_views.py` in full, not summarized
+- [x] Found and did not port a real bug: `mark_as_paid()` hardcodes `currency = 'TZS'` regardless of actual currency — see `rules.md`
+- [x] Logged this verification pass in `memory.md`

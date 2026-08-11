@@ -174,3 +174,18 @@
 - Before Phase A actually starts coding, re-run the `RULES.md` §1 re-verification protocol if more than ~2 weeks have passed since 2026-08-09 (git log check, spot-check 2-3 files, don't trust this doc blindly).
 
 ---
+
+## 2026-08-11 — Phase E: leave requests + Client 360 ownership resolved
+
+**Who/what:** same agent session that had just finished Module 2 Phase B (Client 360), which was Phase E's own blocking dependency. Picked up per the master build order's re-verification step.
+
+**What was checked:** Read Thosmamis's `apps/accounts/models/leave_request.py` and `views/leave_request_views.py` in full.
+
+**What was found:** `LeaveRequest.mark_as_paid()` hardcodes `currency = 'TZS'` when debiting the branch (`leave_request.py:197`), with its own comment admitting this ("Default currency, can be made dynamic") — a real, live gap, not something this session misread. `LeaveRequest` has no `currency` field there at all.
+
+**Decisions made:**
+- `LeaveRequest` built in `apps.finance`, not `apps.accounts` — Freightbase's `apps.accounts` is `SHARED_APPS` (public schema), and a per-tenant record referencing a tenant-scoped `Branch` cannot live there. Reuses `apps.finance`'s existing `Salary`/`Loan`/`AdvanceSalaryRequest` patterns exactly (real branch debit, role-permission reuse). See `rules.md`.
+- Added a real `currency` field, fixing the hardcoded-TZS gap rather than porting it.
+- Client 360 ownership: resolved to Module 2 (already built there in its own Phase B, 2026-08-11).
+
+**Next steps:** Module 1 is now feature-complete for its documented scope (Phases A–E all done). Per the master build order, Module 6 (Fuel Management) is next.

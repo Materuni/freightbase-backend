@@ -1,7 +1,7 @@
 # Module 1: Accounts & Branches — PRD
 
-**Status:** 🟡 Partial — Phases A (role-permission layer), B (Branch model + access control), C (transaction ledger), and D (org structure + fuller auth/user management) complete; only Phase E (deliberately deferred — leave requests, client overview) remains.
-**Last verified against live code:** 2026-08-09, deep audit pass (models + views + serializers read directly in both repos); Phases A–D implemented same day
+**Status:** 🟢 Feature-complete for documented scope — Phases A–E all done.
+**Last verified against live code:** 2026-08-09 (Phases A–D, deep audit pass) / 2026-08-11 (Phase E, once Module 2's Client 360 ownership question resolved).
 
 ## 1. Why this module matters
 
@@ -22,8 +22,11 @@ Second, **the Branch model and its transaction ledger.** Branches hold the actua
 - User management views (deactivate/reactivate, bulk update, change password, list-by-department, role options — no driver creation, see `phases.md` Phase D)
 
 **Explicitly out of scope for this round (tracked, not forgotten):**
-- Leave requests full workflow — real feature, lower business criticality, deferred to a later phase (see `phases.md` Phase E)
-- Client 360 / overview endpoint — cross-references Module 2 (Directory), ownership TBD between the two modules, deferred until both have enough surrounding depth to make the aggregation meaningful
+**Phase E (done, 2026-08-11):**
+- Leave requests full workflow — two-step approve→pay, built in `apps.finance` (not `apps.accounts` — see `rules.md`)
+- Client 360 / overview endpoint — ownership resolved to Module 2; built there in its own Phase B
+
+**Still out of scope:**
 - Custom per-tenant approval roles beyond the fixed archetype set — see `rules.md` for the decision and why this is deferred, not abandoned
 
 ## 3. User stories
@@ -40,6 +43,7 @@ Second, **the Branch model and its transaction ledger.** Branches hold the actua
 - [x] Approval-eligibility checks (HOD/Finance/MD-equivalent) work, are covered by tests, and are reusable by other modules' approval views (Cash, Finance, Fuel) — not reimplemented ad hoc per module. (Phase A; reused as-is by Module 8's Phases 0/A/B, no ad hoc reimplementation needed)
 - [x] Every downstream module doc that currently says "blocked by Module 1" can proceed without further changes here. (Module 8 already fully built on this role layer + Branch/ledger with no changes needed here)
 - [x] Password reset, logout (token invalidated, not just discarded client-side), and token-verify all work. (Phase D, 2026-08-09)
+- [x] An employee can request leave, have it approved/rejected by an Owner/Admin/HOD, and be paid (real branch debit in the leave's own currency) once approved — with overlap validation preventing two approved leave requests for the same employee on overlapping dates. (Phase E, 2026-08-11)
 
 ## 5. Dependencies
 
