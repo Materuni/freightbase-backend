@@ -28,3 +28,15 @@ Per the master build order (`gap-closure-module-workflow` skill), next up is Mod
 ## 2026-08-11 — Module 5 Phase A landed (Client 360 still blocked, but on fewer sources)
 
 Module 5 (Finance/Payroll) Phase A shipped `Salary` and real `Invoice`/`InvoiceLineItem`/`Payment` depth — the "not started at all" state noted 2026-08-10 is stale as of this date. Client 360 (Phase B) is not unblocked yet: it still needs Modules 3 and 4 at sufficient depth too (both remain 🟡 Partial per `README.md`), and it needs `Invoice` queryable by client with real aggregates, which Module 5 Phase A does support (`Invoice.client` FK, `subtotal`/`total_amount`/`paid_amount`/`outstanding_amount` all real and correctly maintained). Re-check `README.md`'s tracker again before starting Phase B rather than trusting this note by itself — it will go stale the same way the 2026-08-10 entry did.
+
+## 2026-08-11 — Phase B: Client 360 endpoint built
+
+**Who/what:** same agent session that just finished Module 5 (Finance/Payroll) and Module 4 Phase D — Phase B's blocking dependency (Modules 3, 4, 5 reaching depth) cleared as a direct consequence. Picked up per the master build order re-verification step, ahead of Module 1 Phase E (which itself depends on this phase).
+
+**What was checked:** Re-read Thosmamis's `client_overview_service.py`/`ClientOverviewView` fresh. Read Freightbase's actual `ClearanceFile`, `Trip`, `Invoice`, `InBondFile` model definitions directly (all built in this same broader session, after the 2026-08-10 design notes were written) rather than trusting the design doc's assumptions about their shape.
+
+**What was found:** Two real field/relationship differences from the design doc (bond-file client linkage is a single required FK in Freightbase vs. Thosmamis's OR-of-two-paths; bond chassis stat field names differ) and one deliberate naming choice (clearance status breakdown grouped by `file_status`, Freightbase's business-workflow field, not the generic `status` soft-delete field) — see `rules.md` for the full account. Everything else in the 2026-08-10 design notes held up exactly as written.
+
+**Decisions made:** Reused each source app's existing full serializer for the overview's sub-lists instead of building four bespoke lightweight ones (see `rules.md`). Built `_paginate()` as a small local helper rather than reusing a DRF pagination class, since this view has five independent sub-lists needing separately-namespaced page params, which DRF's one-pagination-per-view design doesn't support directly.
+
+**Next steps:** Module 2 is now feature-complete for its documented scope (Phases A and B both done). Per the master build order, Module 1 Phase E (leave requests + client-overview-ownership decision, now unblocked) is next, unless a later module is prioritized again.

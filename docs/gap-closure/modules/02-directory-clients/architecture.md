@@ -45,8 +45,8 @@ Indexes added: `name` (search field already, but not indexed), `service_type` (a
 
 Ported as-is from Thosmamis's `ClientPersonnel`, minus its separate `is_active` field — Freightbase's `StatusModel` (which `ClientPersonnel` also extends) already provides `status`/soft-delete, so a second boolean would be redundant. `unique_together = ("client", "phone")` kept (prevents duplicate phone numbers per client). Indexes: `(client, status)`, `contact_for_clearance`, `contact_for_transportation`, `is_primary_contact`.
 
-### Phase B (not built — documented for when it is)
-No new models. `client_overview_service.py`-equivalent would be pure aggregation functions (no persisted state) reading from `Client`'s reverse relations into Modules 3/4/5/7's models once they exist: clearance files, transportation trips, invoices, bond files.
+### Phase B (built, 2026-08-11)
+No new models — `apps/directory/services/client_overview_service.py` is pure aggregation functions (no persisted state) reading from `Client`'s reverse relations into Modules 3/4/5/7's models: `client.clearance_files` (Module 3), `client.trips` (Module 4), `client.invoices` (Module 5), `client.bond_files` (Module 7). All four related names confirmed directly against each model's live field definitions, not assumed from the design doc alone.
 
 ## 3. Data-flow maps (RULES.md §4 template)
 
@@ -64,5 +64,9 @@ No new models. `client_overview_service.py`-equivalent would be pure aggregation
 - **Final destination:** `directory_clientpersonnel` table, tenant schema
 - **Tenant isolation check:** FK to tenant-scoped `Client` + tenant schema — same structural guarantee; confirmed by test mirroring `test_department_assignment_is_isolated_across_tenants`
 
-### Client 360 (Phase B, not built)
-Documented for continuity when this phase is picked up. Source data spans four modules — see `design.md` §3 for the exact query shape ported from Thosmamis's `client_overview_service.py`.
+### Client 360 (Phase B, built)
+- **Source:** `GET /api/v1/directory/clients/{id}/overview/` via `ClientOverviewView`
+- **Used by:** nothing downstream yet — a terminal read view
+- **Altered by:** nothing — read-only aggregation across `clearance_files`, `trips`, `invoices`, `bond_files`, no writes
+- **Final destination:** response body only, not persisted
+- **Tenant isolation check:** every underlying queryset is tenant-scoped like every other endpoint in this program; `Client.internal.get(pk=pk)` itself only ever resolves within the requesting tenant's own schema — confirmed by test
