@@ -28,6 +28,19 @@ Deliberately simplified from Thosmamis's `TruckTripAssignment` — no horse/trai
 ### `Driver` (extended)
 New: `driver_status` (choice: `available/assigned/on_trip`, default `available`) — mirrors `Vehicle.operational_status`'s existing choice set (which already had `available/assigned/on_trip/maintenance/out_of_service` before this module touched it, no change needed there). New method `is_available_for_trip()` on both `Driver` and `Vehicle`: `driver_status`/`operational_status` == `available` and `status` == `active`.
 
+### `VehicleInsurance`, `VehicleFine`, `ServiceType`/`VehicleService`, `VehicleNote` (new, Phase B, 2026-08-11 — `apps.fleet.models`)
+Five models, not one merged one (correcting an earlier wrong-repo pass — see `rules.md`), each confirmed live in `thosmamis_backend`:
+
+| Model | Key fields | Workflow |
+|---|---|---|
+| `VehicleInsurance` | `vehicle`, `insurance_type`, `policy_number`, `insurance_start/expiry_date`, `insurance_amount`, `is_paid` | `mark_paid()` — no branch debit, matches Thosmamis's own plain-boolean design |
+| `VehicleFine` | `vehicle`, `fine_number`, `fine_amount`, `fine_status`, `payment_status`, `branch` | `process_payment()` — real branch debit |
+| `ServiceType` | `name`, `code` | tenant-configurable catalog |
+| `VehicleService` | `vehicle`, `service_types` (M2M), `service_cost`, `is_verified`, `approval_status`, `payment_status` | `verify()` → `approve()`/`reject()` → `process_payment()` (partial-payment-capable) |
+| `VehicleNote` | `vehicle`, `category`, `priority`, `resolution_status` | `acknowledge()` → `mark_resolved()` |
+
+`VehicleFine.process_payment()`/`VehicleService.process_payment()` both debit a real `Branch` balance via `select_for_update`/`BranchTransaction`, following `CashRequest.process_payment()`'s already-proven pattern (Module 8) rather than Thosmamis's actual mechanism (a generic signal-driven `BranchPaymentMixin`/`TranchePaymentMixin`). Not ported: multi-vehicle linking tables (`VehicleServiceItem`, `VehicleNoteItem`), the separate acknowledgment/reply-trail table (`VehicleNoteAcknowledgment`), and `TruckAssignment`'s service/insurance/fines acknowledgment-override fields (a self-contained follow-on, not built this pass) — see `rules.md`.
+
 ## 3. Data-flow maps (RULES.md §4 template)
 
 ### Trip lifecycle transitions (`start`/`deliver`/`return`/`complete`/`cancel`)
@@ -43,6 +56,20 @@ New: `driver_status` (choice: `available/assigned/on_trip`, default `available`)
 - **Altered by:** `TruckAssignmentViewSet.perform_create` calls the same cascade function transitions use, so a freshly created assignment immediately sets its vehicle/driver to `assigned` — matches Thosmamis's `post_save` signal firing on creation too
 - **Final destination:** `transportation_truckassignment` table, tenant schema
 - **Tenant isolation check:** FK to tenant-scoped `Trip`/`Vehicle`/`Driver` + tenant schema; confirmed by test
+
+### VehicleFine.pay / VehicleService.verify/approve/pay (Phase B)
+- **Source:** `POST /api/v1/vehicle-fines/{id}/pay/`, `POST /api/v1/vehicle-services/{id}/{verify|approve|reject|pay}/`
+- **Used by:** `pay` reads `approval_status`(service)/`payment_status`/`fine_status` to gate; `compliance_summary` (below) reads every service/insurance/fine for a vehicle
+- **Altered by:** the model methods described in §2 above — same one-function-owns-the-mutation shape as `trip_lifecycle.py`/`CashRequest`
+- **Final destination:** `fleet_vehiclefine`/`fleet_vehicleservice` tables; `branches_branch.balance_<currency>`; `branches_branchtransaction` (new row)
+- **Tenant isolation check:** all tenant-scoped by schema; `Branch.objects.select_for_update().get(pk=branch.pk)` only ever resolves within the requesting tenant's own schema — confirmed by cross-tenant isolation tests
+
+### VehicleService.compliance_summary (Phase B)
+- **Source:** `GET /api/v1/vehicle-services/compliance_summary/?vehicle={id}`
+- **Used by:** the Phase B acceptance criterion ("a vehicle's full compliance picture is visible from its record") — a live aggregation across all three real compliance models for one vehicle
+- **Altered by:** nothing — read-only aggregation
+- **Final destination:** response body only, not persisted
+- **Tenant isolation check:** each underlying queryset (`VehicleService`/`VehicleInsurance`/`VehicleFine`) is tenant-scoped like every other endpoint in this program
 
 ## 4. Coupling point for Module 6 (Fuel Management) — documented, not built
 

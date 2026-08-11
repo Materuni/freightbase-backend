@@ -24,16 +24,16 @@ This is the authoritative, checkbox-driven implementation tracker for this modul
 - [x] Tests: every invalid transition rejected (one per table row in `design.md` §2, including the tightened start-from-`delivered` regression guard), every valid transition's cascade verified (vehicle/driver status, assignment status, timestamps), zero-assignment start guard, "other active assignment" cascade-skip case, cross-tenant isolation, cancel-permission gate (owner allowed, staff denied) — `apps/operations/tests/test_trip_lifecycle.py`, 18 tests, full suite 149/149 passing
 - [x] Data flow documented in `architecture.md` §3 — confirmed accurate against the built implementation
 
-## Phase B — Vehicle compliance & service workflow (not started)
-**Status:** not started
+## Phase B — Vehicle compliance & service workflow (complete 2026-08-11)
+**Status:** complete (2026-08-11)
 **Depends on:** nothing new — independent of Phase A, could be built in parallel by a second developer
 
-- [ ] `VehicleInsurance` model + full CRUD, create/update gated to an MD/HOD-equivalent
-- [ ] `VehicleFine` model + CRUD + mark-paid + payment-validation
-- [ ] Vehicle service model + create→verify→approve→pay workflow (port the pipeline, not just a table — see flat file `docs/gap-closure/modules/04-fleet-transportation.md` for Thosmamis's `VehicleServiceCreateView`/`VerifyView`/`ApproveView`/`PaymentValidationView`/`PaymentView` shape)
-- [ ] Vehicle notes model + acknowledge/resolve workflow
-- [ ] Vehicle finance stats aggregation (service + insurance + fines per vehicle)
-- [ ] Migration + tests per sub-feature
+- [x] `VehicleInsurance` model + full CRUD, create/update gated to an MD/HOD-equivalent — confirmed live in `thosmamis_backend`'s `apps/transportation/models/insurance.py` as its own real model (an earlier, wrong-repo pass at this phase concluded it wasn't separate from a generic expense model — wrong, see `rules.md`). `is_expired`/`is_valid`/`days_until_expiry`/`get_expiry_warning_level` ported; the daily/weekly/monthly notification-cadence helpers not ported (no notification-scheduling service exists yet to consume them)
+- [x] `VehicleFine` model + CRUD + mark-paid + payment-validation — confirmed live and real (zero evidence of this in the wrong repo checked the first time). `process_payment()` does a real `Branch` debit via `select_for_update`, matching `CashRequest`'s pattern rather than Thosmamis's actual generic-signal mechanism
+- [x] Vehicle service model + create→verify→approve→pay workflow — confirmed live as `ServiceType`/`VehicleService`, and the pipeline genuinely has a verify step (an earlier, wrong-repo pass concluded it was only two steps — wrong). `verify()`/`approve()`/`reject()`/`process_payment()` (real branch debit, partial-payment-capable) ported as model methods
+- [x] Vehicle notes model + acknowledge/resolve workflow — confirmed live as `VehicleNote`, with a genuine `resolution_status` state machine (open → acknowledged → resolved) — an earlier, wrong-repo pass concluded this model didn't exist anywhere. Multi-vehicle linking and the separate acknowledgment/reply-trail table not ported — see `rules.md`
+- [x] Vehicle finance stats aggregation — `VehicleServiceViewSet.compliance_summary`, spanning all three real models (service/insurance/fines) for one vehicle — simpler than a first, wrong-repo draft's single-model rollup, but for the right reason this time (three real models, not one merged one)
+- [x] Migration (`fleet.0003_servicetype_vehiclefine_vehicleinsurance_vehiclenote_and_more`) + tests — `apps/fleet/tests/test_vehicle_compliance.py`, 17 tests (insurance create-gate positive/negative, expiry-warning-level computation, mark-paid; fine payment with real branch-debit verification, payment gate, double-payment guard; the full verify→approve→pay service chain, payment-before-approval guard, partial payment, `next_service_due_date` computation, service-type CRUD; note acknowledge→resolve chain, double-resolve guard, unrestricted note creation; the cross-model compliance summary; cross-tenant isolation) — full suite within `apps/fleet/`: 17/17 passing (plus Phase A's existing tests, unaffected)
 
 ## Phase C — Driver depth beyond availability (not started)
 **Status:** not started

@@ -1,7 +1,7 @@
 # Module 4: Fleet (Transportation) — PRD
 
-**Status:** 🟡 Partial — Phase A (trip lifecycle state machine) complete; Phases B (vehicle compliance/service), C (driver depth beyond availability), D (trip financials/contracts) not started
-**Last verified against live code:** 2026-08-10, re-verification pass (Thosmamis's `trip.py` (1731 lines), `trip_views.py` (1281 lines), `signals.py` read directly — not inferred from the flat file alone); Phase A implemented same day
+**Status:** 🟡 Partial — Phases A (trip lifecycle state machine) and B (vehicle compliance/service) complete; Phases C (driver depth beyond availability), D (trip financials/contracts) not started
+**Last verified against live code:** 2026-08-10 (Phase A) / 2026-08-11 (Phase B), re-verification passes against `thosmamis_backend` (the correct reference repo — Phase B was checked once against a different, stale, differently-remoted local repo and fully redone; see `rules.md`). Phase A: `trip.py` (1731 lines), `trip_views.py` (1281 lines), `signals.py` read directly. Phase B: `apps/transportation/models/insurance.py`, `fine.py`, `service.py`, `note.py` read in full.
 
 ## 1. Why this module matters
 
@@ -28,14 +28,16 @@ This module is also unusually tightly coupled to Module 6 (Fuel Management) — 
 - As a transportation coordinator, I need to start a trip only when it has at least one truck assigned, so that an empty trip can't be marked in-progress by mistake.
 - As a transportation coordinator, I need a trip's status changes to automatically update the vehicles' and drivers' availability, so that I don't have to manually track which trucks are free.
 - As an MD/HOD, I need to cancel a trip and have all its assignments release back to available automatically, so that cancelling doesn't leave trucks stuck in a stale "assigned" state.
-- (Phase B–D, deferred) As a fleet manager, I need a vehicle's insurance, fines, and service history visible from its record, and a driver's license validity queryable, so that compliance gaps are caught before a trip, not after.
+- As a fleet manager, I need a vehicle's insurance, fines, and service history visible from its record, so that compliance gaps are caught before a trip, not after. (Phase B)
+- (Phase C/D, deferred) As a fleet manager, I need a driver's license validity queryable, and a trip to carry contract terms, payments, and additional charges.
 
 ## 4. Acceptance criteria
 
 - [x] A trip cannot be pushed into an invalid state; every transition enforces its precondition exhaustively (Phase A tightens this beyond Thosmamis's own guard logic — see `design.md` §2). (Phase A)
 - [x] Valid transitions correctly cascade to vehicle/driver status (available ↔ assigned ↔ on_trip). (Phase A)
 - [x] Cross-tenant isolation holds for `TruckAssignment` (structural, same guarantee as every other tenant-scoped model in this program). (Phase A)
-- [ ] (Phase B, deferred) A vehicle's full compliance picture (insurance, fines, service history) is visible from its record.
+- [x] A vehicle's full compliance picture (insurance, fines, service history) is visible from its record. (Phase B — `VehicleServiceViewSet.compliance_summary`, spanning all three real models)
+- [x] Every vehicle fine/service payment debits a real branch balance atomically, never a status flag alone. (Phase B — same fund-validation discipline Module 8 established)
 - [ ] (Phase C, deferred) A driver's license validity is queryable exactly as in Thosmamis.
 - [ ] (Phase D, deferred) A trip can carry contract terms, payments, and additional charges that flow into an invoice.
 
