@@ -2,6 +2,18 @@
 
 ---
 
+### 2026-08-11 — Phase B unblocked: the "genuine blocker" was under-researched, not actually unresolvable
+
+**Who/what:** Cowork session, prompted by the user asking what the pending business decision actually was before deciding it.
+
+**What was found:** The Phase A pass had logged Phase B as blocked on "an explicit business answer on what `allocate-from-inventory`/`consume`/`deposit-cash`/`repay-credit` mean operationally" without reading the code that actually defines them. A direct read of `thosmamis_backend`'s `apps/fuel_management/services/ledger.py` (`SettlementLedgerService`) and `services/fuel_order_service.py` (`FuelOrderService.issue()`) shows all four actions fully specified, not ambiguous: `deposit-cash`/`repay-credit` move a provider's cash/credit balance, optionally debiting a branch via the same `Branch.update_balance`/`BranchTransaction` pattern Modules 5/8 already use; `cached_amount_owed` accrues automatically when a `FuelOrder` is issued with `payment_type='credit'`, checked against `credit_limit`; `allocate-from-inventory`/`consume` move tires between the warehouse and a provider's tire balance — a real barter arrangement, but one specific to Kezmak's own tire inventory business and coupled to Module 13 (not started).
+
+**Decision (human, via AskUserQuestion):** Ship Phase B as cash + credit only. Tire-barter is deferred until Module 13 exists and it's confirmed whether the mechanic should be general/tenant-configurable or stays Kezmak-specific — not re-logged as a blocker, since the mechanics are now fully documented in `rules.md` for whoever picks it up. `phases.md`/`prd.md`/`rules.md` updated to reflect the narrowed, now-buildable Phase B scope.
+
+**Lesson for future sessions:** "Needs a business decision" should mean "the mechanics are read and understood, and the remaining question is genuinely a human call" — not a reason to skip reading the reference implementation. Confirmed via `git log`: no drift since Phase A's re-verification, this was a documentation-quality gap in that pass, not new information.
+
+---
+
 ### 2026-08-11 — Scaffold + Phase A: fuel order lifecycle
 
 **Who/what:** agent session, continuing the master build order directly after Module 1 Phase E. Scaffolded from the flat file (`docs/gap-closure/modules/06-fuel-management.md`, left in place) into this six-file structure.

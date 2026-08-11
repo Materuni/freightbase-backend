@@ -2,7 +2,20 @@
 
 ## Sequencing rules specific to this module
 
-Do not begin Phase B (provider financial accounts) without an explicit business answer on what `allocate-from-inventory`/`consume`/`deposit-cash`/`repay-credit` mean operationally. This is a genuine blocker, not a deferral of convenience — guessing at real money/inventory-movement semantics is worse than not building the feature, per the program-wide `RULES.md`'s standing guidance on financial business logic. Phase C and D can, in principle, proceed independently of Phase B if picked up out of order, but re-verify their own dependencies fresh at that point rather than assuming this doc's snapshot is still current.
+Phase C and D can, in principle, proceed independently of Phase B if picked up out of order, but re-verify their own dependencies fresh at that point rather than assuming this doc's snapshot is still current.
+
+## Decision (2026-08-11): Phase B ships cash + credit only; tire-barter deferred, not guessed at
+
+Phase B was originally logged as a genuine blocker on the theory that `allocate-from-inventory`/`consume`/`deposit-cash`/`repay-credit` had unconfirmed real-money/inventory semantics. That was wrong at the mechanics level — a direct read of Thosmamis's `apps/fuel_management/services/ledger.py` (`SettlementLedgerService`) and `fuel_order_service.py` (`FuelOrderService.issue()`) shows all four actions fully and precisely specified:
+
+- `deposit-cash` credits `FuelProvider.cached_cash_balance`; optionally debits a `source_branch` via `Branch.update_balance`/`has_sufficient_balance` and logs a `BranchTransaction` — the exact same pattern Module 8 (Cash) and Module 5 (Finance) already use for real money movement.
+- `repay-credit` reduces `cached_amount_owed`, same optional branch-debit shape.
+- `cached_amount_owed` (credit extended by a provider) is incremented automatically inside `FuelOrderService.issue()` when a fuel order is issued with `payment_type='credit'`, checked against `FuelProvider.credit_limit` before allowing it.
+- `allocate-from-inventory`/`consume` move tires between the warehouse (`TireInventoryLot`) and a provider's tire balance (`cached_tire_quantity`/`liters`/`value`) — this is a real, live barter arrangement in Thosmamis (fuel providers accept tires as a settlement medium alongside or instead of cash), and it's the mechanism side of the tire-inventory-for-fuel-value integration Module 13 also touches.
+
+The remaining real, human decision was scope, not semantics: whether Freightbase — a multi-tenant SaaS product, not Kezmak's own single-tenant system — should port Kezmak's specific tire-barter arrangement now, or ship the generally-applicable cash/credit half first. **Decided: cash + credit only for this phase.** Tire-barter (`allocate-from-inventory`/`consume`, `cached_tire_*` fields, `settlement_medium`) is deferred until Module 13 (Inventory) exists and it's confirmed whether tire-barter should be a general tenant-configurable feature or stays Kezmak-specific. `FuelOrder.issue()`'s hybrid/tire-fallback logic and its branch-auto-fund bridge for cash shortfalls are deferred alongside it, for the same reason — see `phases.md` Phase B for the resulting build list.
+
+Whoever picks up Module 13 should read this entry before scoping the tire-exchange question — the fuel-provider half of that integration is now explicitly cash/credit-only until Module 13 exists, not silently incomplete.
 
 ## Decision: reused `apps.cash.CashSystemConfiguration` directly, no `FuelSystemConfiguration`
 

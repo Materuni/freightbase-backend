@@ -16,9 +16,12 @@ This module is genuinely larger than "add the fuel order state machine," though 
 - `FuelOrderApproval` — multi-level approval, **reusing `apps.cash.CashSystemConfiguration` and `apps.cash.permissions.can_approve_at_level`/`is_eligible_approver` directly** rather than building a parallel fuel-specific config — Thosmamis itself reuses one shared `SystemConfiguration` for both cash and fuel approval (confirmed by reading `FuelOrder.can_be_approved_by()`, which imports `apps.cash_management.models.system_config.SystemConfiguration` directly)
 - Lookup-by-trip / lookup-by-truck-assignment / stats-by-provider endpoints
 
-**Not this phase, deliberately deferred, not forgotten (see `rules.md`):**
-- **Provider financial accounts** (`allocate-from-inventory`, `consume`, `deposit-cash`, `repay-credit`) — the flat file's own gap list flags this as needing the exact semantics confirmed with the business before building, and it's the other half of the tire-inventory-for-fuel-value integration Module 13 (Inventory, not started) also touches. Guessing at real money/inventory-movement semantics here would be worse than not building it yet.
-- **Settlement ledger** (`SettlementLedgerEntry`, stats/reverse actions) — depends on provider financial accounts existing first (it settles balances between the office and providers).
+**Phase B (next pass) — Provider financial accounts, cash + credit only:**
+- `deposit-cash`/`repay-credit` actions and `payment_type='credit'` order-issuance accrual, reusing Module 8's branch-debit pattern directly. See `rules.md`'s 2026-08-11 decision entry — the four provider actions turned out to be fully specified in Thosmamis's code, not actually ambiguous; the real decision was scope (cash/credit now, tire-barter deferred), not semantics.
+- **Tire-barter (`allocate-from-inventory`, `consume`, `settlement_medium`, `cached_tire_*`) deliberately deferred**, not forgotten — genuinely coupled to Kezmak's own tire-for-fuel arrangement and to Module 13 (Inventory, not started). Revisit once Module 13 exists and it's confirmed whether tire-barter should be general/tenant-configurable or stays Kezmak-specific.
+
+**Not yet scoped, deliberately deferred (see `rules.md`):**
+- **Settlement ledger** (`SettlementLedgerEntry`, stats/reverse actions) — the cash/credit half can be built alongside Phase B (ledger entries for deposit/credit-purchase/credit-repayment); the tire-medium half waits on the same Module 13 dependency as tire-barter above.
 - **Structured consumption checkpoints** — a shared feature with Module 4's trip-checkpoint planning (already documented as a coupling point in Module 4's `architecture.md` §4); building it inside this module alone without Module 4's insertion points re-confirmed would risk the same kind of drift Module 4's own docs already warn against.
 - **Truck fuel ledger** (`TruckFuelBalance`/`TruckFuelTransaction`/`TruckFuelResetLog`, statistics/statement views) — a real, sizeable piece of its own; scoped to a later phase.
 - **Fuel price snapshots, office assets** — smaller, explicitly lower-priority per the flat file's own phasing.
@@ -35,7 +38,7 @@ This module is genuinely larger than "add the fuel order state machine," though 
 - [x] A fuel order can move through pending → approved → issued with the same multi-level approval rules as `CashRequest`, reusing the same tenant configuration. (Phase A)
 - [x] Rejection and cancellation are both real, tested transitions with correct guards (can't approve/reject a decided order, can't cancel an issued one). (Phase A)
 - [x] Orders are queryable by trip and by truck assignment; a stats-by-provider report exists. (Phase A)
-- [ ] (Phase B, deferred) Provider financial account operations correctly reflect balance changes.
+- [ ] (Phase B, scoped to cash + credit only) Provider deposit-cash/repay-credit and credit-on-issue operations correctly reflect balance changes; tire-barter explicitly out of scope until Module 13 exists.
 - [ ] (Phase C, deferred) Every truck has a running fuel balance that updates correctly on each transaction.
 - [ ] (Phase D, deferred) Structured consumption checkpoints, settlement ledger, price snapshots, office assets all exist.
 

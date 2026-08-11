@@ -14,13 +14,18 @@
 - [x] Docs: this kit's six files; `README.md` tracker row updated
 - [x] Full suite passing; committed locally (no push)
 
-## Phase B — Provider financial accounts (blocked — needs a business decision)
-**Status:** Not started, genuinely blocked
-**Depends on:** a confirmed answer from the business on what `allocate-from-inventory`/`consume`/`deposit-cash`/`repay-credit` actually mean operationally — the flat file itself flags this as needing confirmation, not a default this program should guess at for real money/inventory movement. Also coordinates with Module 13 (Inventory)'s own scoping of the tire-exchange-for-fuel-value question.
+## Phase B — Provider financial accounts: cash + credit only (unblocked 2026-08-11, tire-barter deferred)
+**Status:** Not started
+**Depends on:** nothing new — Module 8's branch-debit pattern (`Branch.update_balance`/`has_sufficient_balance`, `BranchTransaction`) is already built and directly reusable.
 
-- [ ] Provider balance/credit model — shape depends on the business answer above
-- [ ] `allocate-from-inventory`, `consume`, `deposit-cash`, `repay-credit` actions
-- [ ] Provider balance report
+**Scope decision (2026-08-11):** Re-read Thosmamis's actual `SettlementLedgerService`/`FuelOrderService.issue()` directly (`apps/fuel_management/services/ledger.py`, `fuel_order_service.py`) rather than treating this as unspecified — the four actions are fully defined there, not actually ambiguous at the mechanics level: `deposit-cash` credits a provider's cash balance (optionally debiting a branch); `repay-credit` reduces `cached_amount_owed` (optionally debiting a branch); `cached_amount_owed` is incremented automatically when a `FuelOrder` is issued with `payment_type='credit'`, checked against `credit_limit`. `allocate-from-inventory`/`consume` move tires between the warehouse and a provider's tire balance — this half is genuinely coupled to Kezmak's own tire-barter arrangement with fuel providers and to Module 13 (Inventory), which doesn't exist yet. Human decision: build cash + credit only in this phase, matching Module 8's proven branch-debit pattern; defer tire-barter until Module 13 exists and it's confirmed as something to expose generally, not just port for Kezmak. See `rules.md` for the full account.
+
+- [ ] `FuelProvider` extended: `cached_cash_balance`, `cached_amount_owed`, `credit_limit`, `allows_credit` (tire fields — `cached_tire_quantity`/`liters`/`value`, `settlement_medium` — deliberately not added yet; see scope decision above)
+- [ ] `SettlementLedgerEntry` model, cash/credit-relevant fields only (no `tire_specification`/`tire_inventory_lot`/`quantity_tires` yet)
+- [ ] `deposit-cash` and `repay-credit` actions on `FuelProviderViewSet`, each reusing `Branch.has_sufficient_balance`/`update_balance` + `BranchTransaction` exactly as Module 8/5's payment paths do, when a source branch is given
+- [ ] `FuelOrder.issue()` (Phase A) extended: `payment_type='credit'` increments `cached_amount_owed` (checked against `credit_limit`); `payment_type='deposit'`/cash draws down `cached_cash_balance`, raising if insufficient (no branch auto-fund fallback yet — Thosmamis's `_check_can_fund_from_branch` bridge is part of the deferred hybrid/tire logic, not ported this phase)
+- [ ] Provider balance report (cash + credit columns only)
+- [ ] Tests: deposit/repay each with and without a source branch, credit-limit enforcement on order issuance, insufficient-balance rejection, cross-tenant isolation
 
 ## Phase C — Truck fuel ledger
 **Status:** Not started
