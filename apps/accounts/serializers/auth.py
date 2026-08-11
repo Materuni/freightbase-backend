@@ -26,4 +26,5 @@ class LoginSerializer(TokenObtainPairSerializer):
             "username": self.user.username,
             "tenant": {"id": str(tenant.id), "name": tenant.name, "schema": tenant.schema_name},
             "role": membership.role,
+            "archetype": membership.archetype,
         }

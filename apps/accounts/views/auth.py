@@ -97,6 +97,7 @@ class HandoffLoginView(APIView):
             "username": user.get_username(),
             "tenant": {"id": str(tenant.id), "name": tenant.name, "schema": tenant.schema_name},
             "role": membership.role,
+            "archetype": membership.archetype,
         })
 
 
@@ -121,6 +122,7 @@ class MeView(APIView):
             "is_platform_admin": request.user.is_platform_admin,
             "tenant": {"id": str(tenant.id), "name": tenant.name, "schema": tenant.schema_name} if tenant else None,
             "role": m.role if m else None,
+            "archetype": m.archetype if m else None,
         })
 
 

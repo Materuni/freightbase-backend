@@ -4,6 +4,18 @@
 
 ---
 
+### 2026-08-11 — Gap found and fixed during frontend Phase A: self-identity endpoints didn't return `archetype`
+
+**Who/what:** agent, working the frontend gap-closure program's Module 1 Phase A (`freightbase-frontend`), doing this module's mandatory re-verification pass before building against it.
+
+**What was found:** `MeView` (`GET /api/v1/auth/me/`), `LoginSerializer` (`POST /api/v1/auth/login/`), and `HandoffLoginView` (`POST /api/v1/auth/handoff/`) all returned `role` but not `archetype`, even though `archetype` has existed on `Membership` since this module's own Phase A (2026-08-09) and `MemberSerializer` (`GET /api/v1/auth/team/`) already exposes it per-row. Verified live: registered a real demo tenant via `/api/v1/auth/register/` against a locally-running dev server, logged in, curled `/me/` — confirmed no `archetype` key in the response. This is exactly the gap the frontend module's `design.md`/`architecture.md` flagged as "confirm the exact endpoint during Phase A implementation" — the more-direct `/me/` endpoint does exist, but was incomplete for this purpose.
+
+**What was fixed:** added `"archetype": membership.archetype` (or `m.archetype if m else None` for `MeView`) to all three response shapes — `apps/accounts/serializers/auth.py` (`LoginSerializer`), `apps/accounts/views/auth.py` (`HandoffLoginView`, `MeView`). Added `apps/accounts/tests/test_self_identity.py` (4 tests, none of these three views had any test coverage before this): `MeView` with an active membership and with none, `LoginSerializer`, `HandoffLoginView` — all assert `archetype` is present and correct. Re-ran `apps/accounts` + `apps/branches` full suites to confirm no regression.
+
+**Why fixed here rather than filed as a frontend-side workaround:** `RULES.md` §7 — live code wins, and a disagreement discovered while building against it gets corrected in the same pass, not deferred. The alternative (frontend fetches the full `/api/v1/auth/team/` list and self-filters by username) would work but wastes a call and leaks the whole team roster into every session-restore, for a value that belongs on the one-row self-lookup endpoint. Scope stayed minimal: three one-line additions plus tests, not a new phase.
+
+---
+
 ### 2026-08-09 — Phase D (Department/JobCategory + fuller auth + user management) implemented — Module 1 essentially complete (Phase E remains, deliberately deferred)
 
 **Who/what:** agent, same session, immediately following the re-verification pass below.
