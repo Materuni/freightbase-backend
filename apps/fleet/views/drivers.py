@@ -20,3 +20,15 @@ class DriverViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         queryset = self.get_queryset().filter(driver_status="available", status="active")
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
+
+    @action(detail=False, methods=["get"])
+    def license_expiring(self, request):
+        """Drivers whose license is expired or expires within 30 days --
+        matches Thosmamis's own get_driver_license_status() WARNING
+        threshold. Visibility only; does not block trip assignment -- see
+        Driver.is_available_for_trip()'s docstring for why."""
+        from datetime import date, timedelta
+        cutoff = date.today() + timedelta(days=30)
+        queryset = self.get_queryset().filter(license_expiry_date__lte=cutoff, license_expiry_date__isnull=False)
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)

@@ -28,6 +28,8 @@ Deliberately simplified from Thosmamis's `TruckTripAssignment` — no horse/trai
 ### `Driver` (extended)
 New: `driver_status` (choice: `available/assigned/on_trip`, default `available`) — mirrors `Vehicle.operational_status`'s existing choice set (which already had `available/assigned/on_trip/maintenance/out_of_service` before this module touched it, no change needed there). New method `is_available_for_trip()` on both `Driver` and `Vehicle`: `driver_status`/`operational_status` == `available` and `status` == `active`.
 
+**Phase C (2026-08-11):** added `license_issued_date`/`license_expiry_date` + `is_driver_license_valid()`/`days_until_license_expiry()`/`get_driver_license_status()`, matching Thosmamis's live `accounts.User` fields/methods exactly (confirmed real — an earlier, wrong-repo pass concluded this feature didn't exist anywhere and built nothing; see `rules.md`). `is_available_for_trip()` intentionally left unchanged — Thosmamis's own live version has this exact check present but explicitly disabled, a real current product decision, not a gap.
+
 ### `VehicleInsurance`, `VehicleFine`, `ServiceType`/`VehicleService`, `VehicleNote` (new, Phase B, 2026-08-11 — `apps.fleet.models`)
 Five models, not one merged one (correcting an earlier wrong-repo pass — see `rules.md`), each confirmed live in `thosmamis_backend`:
 
@@ -70,6 +72,13 @@ Five models, not one merged one (correcting an earlier wrong-repo pass — see `
 - **Altered by:** nothing — read-only aggregation
 - **Final destination:** response body only, not persisted
 - **Tenant isolation check:** each underlying queryset (`VehicleService`/`VehicleInsurance`/`VehicleFine`) is tenant-scoped like every other endpoint in this program
+
+### DriverViewSet.license_expiring (Phase C)
+- **Source:** `GET /api/v1/drivers/license_expiring/`
+- **Used by:** visibility only — a fleet manager's compliance dashboard; does not gate trip-assignment creation (see §2's `is_available_for_trip()` note)
+- **Altered by:** nothing — read-only, filters `license_expiry_date <= today + 30 days`
+- **Final destination:** response body only, not persisted
+- **Tenant isolation check:** `DriverViewSet.get_queryset()` is tenant-scoped like every other endpoint in this program
 
 ## 4. Coupling point for Module 6 (Fuel Management) — documented, not built
 

@@ -35,12 +35,12 @@ This is the authoritative, checkbox-driven implementation tracker for this modul
 - [x] Vehicle finance stats aggregation — `VehicleServiceViewSet.compliance_summary`, spanning all three real models (service/insurance/fines) for one vehicle — simpler than a first, wrong-repo draft's single-model rollup, but for the right reason this time (three real models, not one merged one)
 - [x] Migration (`fleet.0003_servicetype_vehiclefine_vehicleinsurance_vehiclenote_and_more`) + tests — `apps/fleet/tests/test_vehicle_compliance.py`, 17 tests (insurance create-gate positive/negative, expiry-warning-level computation, mark-paid; fine payment with real branch-debit verification, payment gate, double-payment guard; the full verify→approve→pay service chain, payment-before-approval guard, partial payment, `next_service_due_date` computation, service-type CRUD; note acknowledge→resolve chain, double-resolve guard, unrestricted note creation; the cross-model compliance summary; cross-tenant isolation) — full suite within `apps/fleet/`: 17/17 passing (plus Phase A's existing tests, unaffected)
 
-## Phase C — Driver depth beyond availability (not started)
-**Status:** not started
+## Phase C — Driver depth beyond availability (complete 2026-08-11)
+**Status:** complete (2026-08-11)
 **Depends on:** Phase A (`driver_status` already added there — this phase extends the model, doesn't introduce the field)
 
-- [ ] Extend `Driver`: license issue/expiry dates, `is_driver_license_valid()`, `days_until_license_expiry()` (port logic from Thosmamis's `User` methods, adapted to `fleet.Driver`)
-- [ ] Tests: license expiry warnings, availability checks incorporating license validity
+- [x] Extend `Driver`: license issue/expiry dates, `is_driver_license_valid()`, `days_until_license_expiry()` — confirmed live on `thosmamis_backend`'s `accounts.User` (drivers are `User` rows there): `driver_license_number`/`_issued_date`/`_expiry_date` + exactly these two method names, plus a third, `get_driver_license_status()`, also ported. **Directly contradicts an earlier, wrong-repo pass at this phase, which concluded Thosmamis has no license-tracking concept anywhere and built nothing.**
+- [x] Tests: license expiry warnings — `apps/fleet/tests/test_driver_license.py`, 7 tests. "Availability checks incorporating license validity" — re-verified and **deliberately not wired in**: Thosmamis's own live `User.is_available_for_trip()` has the exact same check explicitly commented out (`# License validation disabled for now: # and self.is_driver_license_valid()`) — a real, current Thosmamis product decision, not a Freightbase gap. `Driver.is_available_for_trip()` left unchanged, matching that. Full suite within `apps/fleet/` + `apps/transportation/`: 42/42 passing
 
 ## Phase D — Trip financials & contracts (not started)
 **Status:** not started, partially blocked

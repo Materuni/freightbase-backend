@@ -1,7 +1,7 @@
 # Module 4: Fleet (Transportation) — PRD
 
-**Status:** 🟡 Partial — Phases A (trip lifecycle state machine) and B (vehicle compliance/service) complete; Phases C (driver depth beyond availability), D (trip financials/contracts) not started
-**Last verified against live code:** 2026-08-10 (Phase A) / 2026-08-11 (Phase B), re-verification passes against `thosmamis_backend` (the correct reference repo — Phase B was checked once against a different, stale, differently-remoted local repo and fully redone; see `rules.md`). Phase A: `trip.py` (1731 lines), `trip_views.py` (1281 lines), `signals.py` read directly. Phase B: `apps/transportation/models/insurance.py`, `fine.py`, `service.py`, `note.py` read in full.
+**Status:** 🟡 Partial — Phases A (trip lifecycle state machine), B (vehicle compliance/service), and C (driver license depth) complete; Phase D (trip financials/contracts) not started
+**Last verified against live code:** 2026-08-10 (Phase A) / 2026-08-11 (Phases B, C), re-verification passes against `thosmamis_backend` (the correct reference repo — Phases B and C were each checked once against a different, stale, differently-remoted local repo and fully redone; see `rules.md`). Phase A: `trip.py` (1731 lines), `trip_views.py` (1281 lines), `signals.py` read directly. Phase B: `apps/transportation/models/insurance.py`, `fine.py`, `service.py`, `note.py` read in full. Phase C: `accounts/models/user.py`'s driver-license fields/methods and `is_available_for_trip()` read in full.
 
 ## 1. Why this module matters
 
@@ -29,7 +29,8 @@ This module is also unusually tightly coupled to Module 6 (Fuel Management) — 
 - As a transportation coordinator, I need a trip's status changes to automatically update the vehicles' and drivers' availability, so that I don't have to manually track which trucks are free.
 - As an MD/HOD, I need to cancel a trip and have all its assignments release back to available automatically, so that cancelling doesn't leave trucks stuck in a stale "assigned" state.
 - As a fleet manager, I need a vehicle's insurance, fines, and service history visible from its record, so that compliance gaps are caught before a trip, not after. (Phase B)
-- (Phase C/D, deferred) As a fleet manager, I need a driver's license validity queryable, and a trip to carry contract terms, payments, and additional charges.
+- As a fleet manager, I need a driver's license expiry visible, so that renewals can be tracked — but not blocking on it at trip-assignment time, matching Thosmamis's own current, deliberate choice. (Phase C)
+- (Phase D, deferred) As a fleet manager, I need a trip to carry contract terms, payments, and additional charges.
 
 ## 4. Acceptance criteria
 
@@ -38,7 +39,7 @@ This module is also unusually tightly coupled to Module 6 (Fuel Management) — 
 - [x] Cross-tenant isolation holds for `TruckAssignment` (structural, same guarantee as every other tenant-scoped model in this program). (Phase A)
 - [x] A vehicle's full compliance picture (insurance, fines, service history) is visible from its record. (Phase B — `VehicleServiceViewSet.compliance_summary`, spanning all three real models)
 - [x] Every vehicle fine/service payment debits a real branch balance atomically, never a status flag alone. (Phase B — same fund-validation discipline Module 8 established)
-- [ ] (Phase C, deferred) A driver's license validity is queryable exactly as in Thosmamis.
+- [x] A driver's license validity is queryable exactly as in Thosmamis. (Phase C — including matching Thosmamis's own choice to not gate trip-assignment availability on it, confirmed live rather than assumed)
 - [ ] (Phase D, deferred) A trip can carry contract terms, payments, and additional charges that flow into an invoice.
 
 ## 5. Dependencies
