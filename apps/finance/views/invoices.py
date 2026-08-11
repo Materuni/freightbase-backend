@@ -9,8 +9,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.core.mixins import TenantScopedMixin
-from apps.core.permissions import IsTenantMember
-from apps.finance.models import Invoice, Payment
+from apps.core.permissions import IsFinance, IsOwnerOrHOD, IsTenantMember
+from apps.finance.models import Invoice
 from apps.finance.serializers import InvoiceSerializer
 
 
@@ -24,6 +24,25 @@ class InvoiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         return Invoice.internal.all()
 
+    def get_permissions(self):
+        if self.action in ("send", "cancel"):
+            return [IsAuthenticated(), IsTenantMember(), IsOwnerOrHOD()]
+        if self.action == "record_payment":
+            return [IsAuthenticated(), IsTenantMember(), IsFinance()]
+        return super().get_permissions()
+
+    @action(detail=True, methods=["post"])
+    def send(self, request, pk=None):
+        invoice = self.get_object()
+        invoice.mark_as_sent(user=request.user)
+        return Response(self.get_serializer(invoice).data)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        invoice = self.get_object()
+        invoice.cancel(user=request.user, reason=request.data.get("reason", ""))
+        return Response(self.get_serializer(invoice).data)
+
     @action(detail=True, methods=["post"], url_path="record-payment")
     def record_payment(self, request, pk=None):
         """Record a payment against an invoice: creates a Payment and updates the
@@ -33,21 +52,18 @@ class InvoiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             amount = Decimal(str(request.data.get("amount", "0")))
         except Exception:
             return Response({"detail": "Invalid amount."}, status=status.HTTP_400_BAD_REQUEST)
-        if amount <= 0:
-            return Response({"detail": "Amount must be positive."}, status=status.HTTP_400_BAD_REQUEST)
 
-        Payment.objects.create(
-            invoice=invoice, amount=amount,
-            payment_date=request.data.get("payment_date") or date.today(),
-            method=request.data.get("method", "bank"),
-            reference=request.data.get("reference", ""),
-        )
-        invoice.paid_amount = (invoice.paid_amount or 0) + amount
-        if invoice.paid_amount >= invoice.total_amount and invoice.total_amount > 0:
-            invoice.invoice_status = "paid"
-        elif invoice.paid_amount > 0:
-            invoice.invoice_status = "partially_paid"
-        invoice.save(update_fields=["paid_amount", "invoice_status", "updated_at"])
+        try:
+            invoice.record_payment(
+                amount=amount,
+                payment_date=request.data.get("payment_date") or date.today(),
+                method=request.data.get("method", "bank"),
+                reference=request.data.get("reference", ""),
+                notes=request.data.get("notes", ""),
+                user=request.user,
+            )
+        except ValueError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(InvoiceSerializer(invoice).data)
 
     @action(detail=False, methods=["get"], url_path="receivables")

@@ -75,3 +75,9 @@ Module 4 is now 🟡 Partial — Phases A and B complete; Phase C (driver depth)
 Tests (`apps/fleet/tests/test_driver_license.py`, 7): valid/expired/no-expiry-date license checks, warning-window message content, the explicit non-gating confirmation (`is_available_for_trip()` still `True` for a driver with an expired license), the `license_expiring` endpoint's filtering, the serializer surfacing license status end-to-end. All 7 passed on the first run. Full suite within `apps/fleet/` + `apps/transportation/`: 42/42 passing (35 prior + 7 new).
 
 Module 4 is now 🟡 Partial — Phases A, B, and C complete; Phase D (trip financials/contracts) is next, and was never in scope for this session's "Module 3 Phases B–D and Module 4 Phases B–C" continuation — it stays not started, exactly as documented, not a gap from this pass.
+
+## 2026-08-11 — Module 5 Phase A landed; Phase D's block is narrower than documented
+
+Module 5 (Finance/Payroll) Phase A is now done — `finance.Invoice`/`InvoiceLineItem` are real, and `InvoiceLineItem.truck_assignment` (→ this module's `TruckAssignment`) is already wired on the Module 5 side. The earlier "Module 5 is 🔴 not started" block (noted in `prd.md` and this file's 2026-08-10 entry) is stale as of this date — corrected here rather than edited in place, per this file's append-only convention.
+
+What's still actually blocking Phase D: `TripAdditionalCharge` and `TripPayment` don't exist yet (this module's own job), and Module 5's `InvoiceLineItem.additional_charge`/payment-trip-link fields were deliberately left unbuilt pending them (see Module 5's `architecture.md` §4 and `rules.md`). So the dependency direction is Module 4 Phase D → Module 5's next increment, not the reverse — Phase D is buildable now for everything except the two FK links back into `finance`, which should be added on the Module 5 side once this phase's models exist. See `phases.md`'s Phase D section for the updated per-item breakdown.

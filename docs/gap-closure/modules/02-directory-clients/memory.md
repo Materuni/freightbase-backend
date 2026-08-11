@@ -24,3 +24,7 @@ Implemented as designed in `architecture.md`/`design.md`, no deviations found du
 - `README.md` tracker and this module's `prd.md`/`phases.md` updated to reflect Phase A complete, Phase B still blocked (unchanged assessment from the scaffold pass earlier the same day).
 
 Per the master build order (`gap-closure-module-workflow` skill), next up is Module 4 (Fleet/Transportation) — scaffold + implement — since Module 2 Phase B stays blocked and Module 1 Phase E is explicitly deferred until Module 2 has an owner decision on Client 360 (still pending, unaffected by this phase).
+
+## 2026-08-11 — Module 5 Phase A landed (Client 360 still blocked, but on fewer sources)
+
+Module 5 (Finance/Payroll) Phase A shipped `Salary` and real `Invoice`/`InvoiceLineItem`/`Payment` depth — the "not started at all" state noted 2026-08-10 is stale as of this date. Client 360 (Phase B) is not unblocked yet: it still needs Modules 3 and 4 at sufficient depth too (both remain 🟡 Partial per `README.md`), and it needs `Invoice` queryable by client with real aggregates, which Module 5 Phase A does support (`Invoice.client` FK, `subtotal`/`total_amount`/`paid_amount`/`outstanding_amount` all real and correctly maintained). Re-check `README.md`'s tracker again before starting Phase B rather than trusting this note by itself — it will go stale the same way the 2026-08-10 entry did.

@@ -44,14 +44,14 @@ This is the authoritative, checkbox-driven implementation tracker for this modul
 
 ## Phase D — Trip financials & contracts (not started)
 **Status:** not started, partially blocked
-**Depends on:** Phase A (trip lifecycle must exist first); Module 5 (Finance/Payroll) for the additional-charges-to-invoice flow specifically — confirmed 🔴 not started via `README.md`, same block as Module 2 Phase B
+**Depends on:** Phase A (trip lifecycle must exist first). **2026-08-11 update:** Module 5 (Finance/Payroll) Phase A is now done — `finance.Invoice`/`InvoiceLineItem` are real, with `InvoiceLineItem.truck_assignment` already wired. The remaining block is narrower than previously documented: `InvoiceLineItem.additional_charge` (→ `TripAdditionalCharge`) and a `Payment`/trip-payment link (→ `TripPayment`) still need this phase's models to exist first — see Module 5's `architecture.md` §4 for the exact insertion points on the Invoice side.
 
 - [ ] `TripPayment` model + CRUD + confirm workflow (not blocked — self-contained)
 - [ ] `ContractTermTemplate` + `TripContractTerm` models (not blocked — self-contained, naturally tenant-configurable)
-- [ ] `TripAdditionalCharge` model + cancel action — buildable now; the "feeds an invoice line item" half is blocked on Module 5
+- [ ] `TripAdditionalCharge` model + cancel action — buildable now; once it exists, add the `InvoiceLineItem.additional_charge` OneToOne on the Module 5 side (re-read Module 5's `architecture.md`/`rules.md` first — Thosmamis's version structurally skips quotation-sync recompute for charge-mirror line items, a distinction that must be preserved)
 - [ ] `TransportationExpense` model, FK'd to `cash.CashRequest`'s existing `trip` FK (Module 8 is complete, this link is not blocked)
 - [ ] Destination catalog model (optional — see flat file's tenant-configuration note, still undecided)
-- [ ] Tests: payment-confirm flow, expense-to-cash-request linkage; invoice-flow test deferred until Module 5 exists
+- [ ] Tests: payment-confirm flow, expense-to-cash-request linkage, invoice-line-item-from-additional-charge flow now that Module 5 Phase A exists to test it against
 
 ---
 

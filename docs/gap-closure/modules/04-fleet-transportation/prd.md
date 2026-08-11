@@ -21,7 +21,7 @@ This module is also unusually tightly coupled to Module 6 (Fuel Management) — 
 **Explicitly out of scope for this round (tracked, not forgotten):**
 - **Fuel checkpoint integration** (`TripFuelSummaryView`, checkpoint planning/bulk-create, carryover recalculation, the fuel-completion gate on `complete`) — genuinely blocked until Module 6 (Fuel Management) exists; per the master build order, Module 6 comes after this module. Do not build placeholder fuel logic — document the integration point precisely (`design.md` §4) so Module 6's build doesn't have to rediscover it.
 - Phase B (vehicle insurance/fines/service pipeline/notes), Phase C (driver license depth), Phase D (trip payments/contracts/additional charges) — see `phases.md`, each has its own dependency notes.
-- Trip additional charges → `finance.Invoice` line items (Phase D item) — blocked on Module 5 (Finance/Payroll), which doesn't exist yet (confirmed via `README.md`, same finding as Module 2's Phase B block).
+- Trip additional charges → `finance.Invoice` line items (Phase D item) — **2026-08-11 update:** Module 5 Phase A now exists (`Invoice`/`InvoiceLineItem` real, `InvoiceLineItem.truck_assignment` already wired); the remaining block is narrower — `TripAdditionalCharge`/`TripPayment` need to exist on this module's side first, then `InvoiceLineItem.additional_charge`/a payment link get added on Module 5's side. See this module's `memory.md`.
 
 ## 3. User stories
 
@@ -52,7 +52,7 @@ This module is also unusually tightly coupled to Module 6 (Fuel Management) — 
 | Blocks | Why |
 |---|---|
 | Module 6 (Fuel Management) | Checkpoint planning/carryover attribution is one integrated feature split across both docs — see `design.md` §4 |
-| Module 5 (Finance/Payroll), Phase D of this module | Additional-charges-to-invoice flow needs `finance.Invoice` to exist |
+| Module 5 (Finance/Payroll), Phase D of this module | Additional-charges-to-invoice flow — `finance.Invoice`/`InvoiceLineItem` now exist (Module 5 Phase A); remaining link needs this phase's `TripAdditionalCharge`/`TripPayment` to exist first |
 
 ## 6. Success metrics
 
