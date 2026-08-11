@@ -1,0 +1,56 @@
+# Module 6: Fuel Management — Design
+
+## 1. API surface (Phase A)
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET/POST | `/api/v1/fuel/fuel-orders/` | `IsTenantMember` | List/create fuel orders |
+| POST | `/api/v1/fuel/fuel-orders/{id}/approve/` | `can_approve_at_level` (inline, level-dependent — same pattern as `CashRequestViewSet.approve`) | Body: `{"liters_approved": "...", "notes": "..."}`. Rejects: not pending (400), not eligible for this level (403) |
+| POST | `/api/v1/fuel/fuel-orders/{id}/reject/` | `can_approve_at_level` (inline) | Halts the chain immediately, same as `CashRequest.reject()` |
+| POST | `/api/v1/fuel/fuel-orders/{id}/issue/` | `can_manage_fuel_orders` (Owner/Admin/HOD/Finance, mirrors `apps.transportation.permissions.can_manage_trip_financials`'s shape) | Body: `{"liters_issued": "...", "notes": "..."}`. Rejects: not approved (400) |
+| POST | `/api/v1/fuel/fuel-orders/{id}/cancel/` | `can_manage_fuel_orders` | Rejects: already issued/cancelled/rejected (400) |
+| GET | `/api/v1/fuel/fuel-orders/by-approver/` | `IsTenantMember` | The current user's pending approval queue — mirrors `CashRequestViewSet.by_approver` exactly |
+| GET | `/api/v1/fuel/fuel-orders/?trip=<id>` / `?truck_assignment=<id>` | `IsTenantMember` | Lookup-by-trip/assignment via `filterset_fields`, not bespoke actions — matches the existing `FuelOrderViewSet`'s filter style |
+| GET | `/api/v1/fuel/fuel-orders/stats/` | `IsTenantMember` | Stats grouped by provider — mirrors `CashRequestViewSet.stats`'s shape |
+
+## 2. State machine
+
+```
+pending --(approve, level-aware, requires all levels approved)--> approved
+pending --(reject, level-aware)--> rejected
+pending/approved --(cancel, can_manage_fuel_orders)--> cancelled
+approved --(issue, can_manage_fuel_orders)--> issued
+```
+
+Invalid transitions:
+- `approve`/`reject` on a non-`pending` order: rejected, 400
+- `issue` on a non-`approved` order: rejected, 400
+- `cancel` on an `issued` order: rejected, 400 — matches Thosmamis's own `can_be_cancelled()` (`order_status in ['PENDING', 'APPROVED']` only)
+- A second `approve`/`reject` call at an already-decided level: rejected via `next_required_level()` returning `None`/mismatch, same guard `CashRequest` already has
+
+## 3. Business rules & validation
+
+- **Reuses `CashSystemConfiguration`/`can_approve_at_level`/`is_eligible_approver` directly, not a fuel-specific config** — confirmed Thosmamis itself does this (`FuelOrder.can_be_approved_by()` imports `apps.cash_management.models.system_config.SystemConfiguration`). One tenant-wide approval policy, not two to keep in sync.
+- **`order_status='rejected'` is a real, distinct status** — a deliberate improvement over Thosmamis, whose `FuelOrderApproval.reject()`/`_update_main_fuel_order()` never sets `fo.order_status` on rejection at all, leaving a rejected order's `order_status` stuck at `PENDING` forever (confirmed by reading `_update_main_fuel_order()` directly — only `APPROVED`/`PARTIALLY_APPROVED`/`REJECTED` branches exist, and the `REJECTED` branch only zeroes `liters_approved`, never touches `order_status`). Freightbase sets `order_status='rejected'` explicitly so a UI/report can filter on it directly instead of having to join against `FuelOrderApproval`.
+- **`total_cost` computed on save from `liters_issued` if set, else `liters_requested`, times `unit_price`** — matches Thosmamis's `estimated_cost`/`actual_cost` dual-field intent, collapsed into Freightbase's existing single `total_cost` field (already present, no `FuelPriceSnapshot` to complicate it this phase).
+- **`order_number` is concurrency-safe, unlike Thosmamis's own `generate_order_number()`** (no locking — confirmed by reading it directly, same class of bug already found and fixed for `Invoice.generate_invoice_number()` in Module 5). Fixed here from the start rather than ported broken.
+
+## 4. Permission matrix
+
+| Action | Owner/Admin/HOD/Finance (via `can_approve_at_level`) | Requester (self) | Other member |
+|---|---|---|---|
+| Create fuel order | — | ✅ | ✅ |
+| Approve/reject at level N | ✅ (if eligible for that level) | ❌ (unless also eligible) | ❌ |
+| Issue/cancel | ✅ (`can_manage_fuel_orders`) | ❌ | ❌ |
+| View/list/stats | ✅ | ✅ | ✅ |
+
+## 5. Edge cases & error handling
+
+- **Two-level config, level-1 approver tries to approve twice:** `next_required_level()` returns `2` after the first decision; a second call at "level 1" (implicit — the endpoint always targets `next_required_level()`) transparently becomes a level-2 decision, gated by level-2 eligibility — matches `CashRequest`'s exact behavior, no special-casing needed.
+- **Deleting a `FuelProvider`/`FuelStation` referenced by an order:** `provider` is `PROTECT` (matches Thosmamis — an order must always have a real provider to reconcile against), `station` is `SET_NULL` (optional, matches Thosmamis).
+
+## 6. Reused patterns
+
+- Multi-level approval: `apps.cash.CashSystemConfiguration` + `can_approve_at_level`/`is_eligible_approver` (`apps.cash.permissions`), imported directly — do not build a parallel `FuelSystemConfiguration`.
+- Concurrency-safe sequential numbering: `ClearanceFile._next_file_number()`/`Invoice._next_invoice_number()`'s `select_for_update` + retry-on-`IntegrityError` pattern, for `FuelOrder._next_order_number()`.
+- Role gate for issue/cancel: same shape as `apps.transportation.permissions.can_manage_trip_financials` (Owner/Admin/HOD/Finance) — do not invent a new "fuel manager" role.

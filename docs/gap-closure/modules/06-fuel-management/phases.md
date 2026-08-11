@@ -1,0 +1,49 @@
+# Module 6: Fuel Management — Phases
+
+> Authoritative implementation tracker. See `../../RULES.md` §3 for the phase-completion gate.
+
+## Phase A — Fuel order lifecycle
+**Status:** ✅ Done (2026-08-11)
+**Depends on:** Module 8 (Cash Management, for `CashSystemConfiguration`/`can_approve_at_level`) — met; Module 4 (Fleet/Transportation, for `Trip`/`TruckAssignment`) — met
+
+- [x] `FuelOrder` extended: concurrency-safe `order_number`, `order_source`, `truck_assignment`/`clearance_file` FKs, `currency`, `payment_type`, `requested_by`/`approved_by`/`approved_at`/`issued_by`/`issued_at`, `notes`/`reference_code`, `rejected` added as a real distinct `order_status`
+- [x] `FuelOrderApproval` model, mirroring `apps.cash.RequestApproval` field-for-field
+- [x] `next_required_level()`/`record_approval_decision()` ported onto `FuelOrder`, reusing `CashSystemConfiguration`/`can_approve_at_level`/`is_eligible_approver` directly
+- [x] `FuelOrderViewSet`: approve/reject/issue/cancel/by-approver/stats actions, lookup-by-trip/truck_assignment via existing filter style
+- [x] Tests: every invalid transition rejected, two-level approval chain, real-liters-approved-differs-from-requested case, cross-tenant isolation, concurrency test for order numbering
+- [x] Docs: this kit's six files; `README.md` tracker row updated
+- [x] Full suite passing; committed locally (no push)
+
+## Phase B — Provider financial accounts (blocked — needs a business decision)
+**Status:** Not started, genuinely blocked
+**Depends on:** a confirmed answer from the business on what `allocate-from-inventory`/`consume`/`deposit-cash`/`repay-credit` actually mean operationally — the flat file itself flags this as needing confirmation, not a default this program should guess at for real money/inventory movement. Also coordinates with Module 13 (Inventory)'s own scoping of the tire-exchange-for-fuel-value question.
+
+- [ ] Provider balance/credit model — shape depends on the business answer above
+- [ ] `allocate-from-inventory`, `consume`, `deposit-cash`, `repay-credit` actions
+- [ ] Provider balance report
+
+## Phase C — Truck fuel ledger
+**Status:** Not started
+**Depends on:** Phase A (an issued `FuelOrder` is presumably what drives a truck fuel transaction, though the exact link needs re-confirming against Thosmamis's `truck_fuel_service.py` when this phase starts)
+
+- [ ] `TruckFuelBalance` (1:1 `fleet.Vehicle`), `TruckFuelTransaction`, `TruckFuelResetLog`
+- [ ] Balance recalculation logic, statistics/statement views
+
+## Phase D — Checkpoints, settlement ledger, price snapshots, office assets
+**Status:** Not started
+**Depends on:** Phase B (settlement ledger settles provider balances); coordinate checkpoints with Module 4's already-documented coupling point (`04-fleet-transportation/architecture.md` §4) before building
+
+- [ ] Structured checkpoint models (shared build with Module 4, not two independent implementations)
+- [ ] `SettlementLedgerEntry` + reverse action
+- [ ] `FuelPriceSnapshot`, `OfficeAsset`
+
+---
+
+## Verification checklist (this pass, 2026-08-11)
+
+- [x] Re-checked `git log`/live code for `apps/fuel` (Freightbase) and `apps/fuel_management` (Thosmamis) — flat file's characterization confirmed accurate, no drift
+- [x] Read `fuel_order.py` (551 lines) and `fuel_order_approval.py` (148 lines) in full, not skimmed
+- [x] Spot-checked Freightbase's existing `apps/fuel` state directly before writing any "current state" claim
+- [x] Checked upstream dependency (Module 8: `CashSystemConfiguration`, `can_approve_at_level`, `is_eligible_approver`) by reading `apps/cash/models/system_config.py`/`request_approval.py`/`permissions.py` directly
+- [x] Found and documented a real gap in Thosmamis's own code (rejected orders never get a distinct `order_status`) rather than porting it silently
+- [x] Logged this verification pass in `memory.md`
