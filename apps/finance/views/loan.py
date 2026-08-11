@@ -36,6 +36,20 @@ class LoanViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             return [IsAuthenticated(), IsTenantMember(), IsFinance()]
         return super().get_permissions()
 
+    @action(detail=False, methods=["get"])
+    def mine(self, request):
+        """The requesting user's own loans as borrower -- matches
+        Thosmamis's `MyLoansView` (loan_views.py:57-65)."""
+        loans = self.get_queryset().filter(employee=request.user)
+        return Response(self.get_serializer(loans, many=True).data)
+
+    @action(detail=False, methods=["get"], url_path="as-guarantor")
+    def as_guarantor(self, request):
+        """Loans where the requesting user is named as guarantor --
+        matches Thosmamis's `GuarantorLoansView` (loan_views.py:68-85)."""
+        loans = self.get_queryset().filter(guarantor=request.user)
+        return Response(self.get_serializer(loans, many=True).data)
+
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
         """Approve/reject at a specific stage. Body: {"level": "guarantor"

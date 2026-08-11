@@ -43,3 +43,7 @@ Thosmamis's `Salary._apply_payment_deduction_side_effects()` guards against doub
 ## Exceptions to the default testing/verification rules
 
 None. Every action that debits/credits a real branch balance gets a real-balance-change assertion (not just a status-flag check), a concurrency test where the action is retry-looped (`Invoice._next_invoice_number()`), and a cross-tenant isolation test — same as every other money-movement feature in this program.
+
+## Decision: `Salary.estimate_deductions_for()` computes real deductions, unlike Thosmamis's own stub
+
+Thosmamis's `User.salary_estimate()` (`accounts/models/user.py:460-499`) has every loan/fine/advance deduction line commented out with "Note: This will be implemented when Finance module is created" — despite the Finance module existing and working elsewhere in the same live codebase. Confirmed by reading the method directly, not assumed from a doc. Freightbase's Phase B models make the real calculation a one-line reuse of `Salary.calculate_deductions()` on an unsaved instance, so it was wired for real rather than porting the stub. This is a genuine improvement over Thosmamis's own current behavior, not a guess at what it "should" do — flagged here per `RULES.md` §7 so nobody re-reads Thosmamis's live code later, sees the stub, and assumes Freightbase's version is over-built.

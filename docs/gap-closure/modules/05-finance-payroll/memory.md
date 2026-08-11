@@ -45,3 +45,21 @@ See `rules.md`'s three new "Decision:" sections (DeductionPayment as plain Fine 
 Phase C (salary estimate + self-service views) is next, followed by Module 4 Phase D. No open questions carried forward from Phase B — the two items flagged at the end of the Phase A entry are both resolved above.
 
 ---
+
+### 2026-08-11 — Phase C: salary estimate + self-service views
+
+**Who/what:** same agent session, directly continuing Phase B. User's explicit direction: complete the whole module before moving to Module 4 Phase D.
+
+**What was checked:**
+Grepped `thosmamis_backend` for `salary_estimate`/`get_salary_estimate`, found it defined once, on `accounts.User` (not in `apps/finance` at all). Read `User.salary_estimate()` in full (`accounts/models/user.py:460-499`). Grepped for every `class My*View` across `apps/finance/views/` and `apps/accounts/views/` to get the complete self-service view surface, not just the two named in the flat file's original checklist.
+
+**What was found:**
+`User.salary_estimate()` is a stub in the live reference repo — every loan/fine/advance deduction line is commented out with "Note: This will be implemented when Finance module is created," even though `apps.finance`'s `Loan`/`Fine`/`AdvanceSalaryRequest` models exist and work elsewhere in the same codebase (confirmed real and working in this session's own Phase B pass). So the method always returns `base_salary` unchanged as the "estimate," regardless of the employee's actual loans/fines/advances. This is a genuine, live gap in Thosmamis's own current code, not something this session misread. Only three self-service views exist in Thosmamis total: `MyLoansView`, `GuarantorLoansView`, `MySalariesView` — no `MyFinesView`/`MyAdvancesView`, so none were invented for Freightbase either.
+
+**Decisions made:**
+Built `Salary.estimate_deductions_for()` as a real implementation (reusing `calculate_deductions()` on an unsaved `Salary` instance) rather than porting Thosmamis's stub — see `rules.md`'s new "Decision" section. This is one of the few places in the whole gap-closure program so far where Freightbase's port is *more complete* than Thosmamis's own live behavior, not just differently-shaped — worth remembering if a future re-verification pass finds Thosmamis's `salary_estimate()` still stubbed and wonders whether Freightbase over-built.
+
+**Next steps / open questions:**
+Module 5 (Finance/Payroll) is now feature-complete for Phases A–C. Module 4 Phase D (trip financials/contracts) is next, per the user's original reason for prioritizing this module. None of Module 5's own open questions remain.
+
+---

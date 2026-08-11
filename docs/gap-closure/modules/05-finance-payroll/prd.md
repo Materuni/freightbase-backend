@@ -1,6 +1,6 @@
 # Module 5: Finance (Payroll / HR-Finance) — PRD
 
-**Status:** 🟡 Partial — Phases A and B done; Phase C (self-service) not started
+**Status:** 🟢 Feature-complete for documented scope — Phases A, B, and C all done
 **Last verified against live code:** 2026-08-11, re-verification pass against `thosmamis_backend` (the correct reference repo — see `docs/gap-closure/modules/03-operations-clearance/rules.md` for why that qualifier matters this session). `apps/finance/models/{salary,loan,fine,advance_salary,deduction_payment,salary_bulk_payment,invoice}.py` read in full; `views/{salary_views,loan_views,advance_salary_views,fine_views,invoice_views}.py` read for class/action lists.
 
 ## 1. Why this module matters
@@ -24,8 +24,9 @@ This is the biggest net-new build in the whole gap-closure program (alongside Mo
 - `AdvanceSalaryRequest`, `Fine`, `DeductionPayment` (plain FK to `Fine`, not the generic FK to Loan/Fine originally scoped here — see `rules.md`, Loan deductions turned out to always go through `LoanPayment` instead in the real code)
 - Wired `Salary.calculate_deductions()`/payment-time deduction side effects for real, now that the models exist — and fixed a real double-deduction bug found in Thosmamis's own guard logic in the process (see `rules.md`)
 
-**Phase C (later) — Salary estimate / employee self-service:**
-- `User.salary_estimate()`-equivalent, `MyLoansView`/`MySalariesView`-equivalent self-service endpoints
+**Phase C (done, 2026-08-11) — Salary estimate / employee self-service:**
+- `Salary.estimate_deductions_for()` — a real implementation, unlike Thosmamis's own `User.salary_estimate()`, which is a stub in the live reference repo (see `rules.md`)
+- `MyLoansView`/`GuarantorLoansView`/`MySalariesView`-equivalent self-service endpoints
 
 ## 3. User stories
 
@@ -34,7 +35,7 @@ This is the biggest net-new build in the whole gap-closure program (alongside Mo
 - As a client-facing coordinator, I need an invoice to carry line items and a payment history, not just a single total, so a client invoice reflects what was actually billed and paid.
 - As an employee, I need to request a loan with a specific person named as guarantor, and have the guarantor stage gated to that specific person, not any HOD. (Phase B)
 - As a payroll accountant, I need loan/fine/advance deductions to apply automatically to the next salary run. (Phase B)
-- (Phase C, deferred) As an employee, I need to view my own salary estimate net of active deductions.
+- As an employee, I need to view my own salary estimate net of active deductions. (Phase C)
 
 ## 4. Acceptance criteria
 
@@ -43,7 +44,7 @@ This is the biggest net-new build in the whole gap-closure program (alongside Mo
 - [x] Invoice numbers are generated server-side, concurrency-safe. (Phase A)
 - [x] The 4-stage loan approval chain matches Thosmamis's behavior, including the guarantor stage being scoped to the specific named guarantor. (Phase B)
 - [x] Loan/fine/advance deductions apply automatically to the next salary run, and applying them twice does not double-deduct. (Phase B)
-- [ ] (Phase C, deferred) An employee can view their own salary estimate net of active deductions.
+- [x] An employee can view their own salary deduction estimate, scoped to their own real active loans/fines/advances. (Phase C)
 
 ## 5. Dependencies
 

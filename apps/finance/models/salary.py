@@ -124,6 +124,36 @@ class Salary(StatusModel):
         self.save(update_fields=["deductions", "total_amount", "updated_at"])
         return self
 
+    @classmethod
+    def estimate_deductions_for(cls, employee, *, month=None, year=None, base_salary=None):
+        """A live loan/fine/advance deduction estimate for `employee`,
+        without creating a Salary record -- built on an unsaved instance so
+        it reuses `calculate_deductions()` exactly rather than duplicating
+        its logic. Defaults to the current month/year.
+
+        Thosmamis's own equivalent (`User.salary_estimate()`,
+        accounts/models/user.py:460-499) is a stub in the live reference
+        repo -- every loan/fine/advance line is commented out with "will be
+        implemented when Finance module is created," so it always returns
+        zero deductions regardless of the employee's real loans/fines/
+        advances, even though Thosmamis's own Finance module (which this
+        method could call into) exists and works elsewhere in the same
+        codebase. This is a genuine improvement over the ported behavior,
+        not a guess -- Freightbase's Phase B models make the real
+        calculation trivial to wire, so it was wired for real instead of
+        porting the stub."""
+        from datetime import date
+
+        today = date.today()
+        estimate_salary = cls(employee=employee, month=month or today.month, year=year or today.year)
+        deductions = estimate_salary.calculate_deductions()
+        result = {"deductions": deductions}
+        if base_salary is not None:
+            base_salary = Decimal(str(base_salary))
+            result["base_salary"] = base_salary
+            result["estimated_net"] = max(base_salary - deductions, Decimal("0.00"))
+        return result
+
     def _apply_payment_deduction_side_effects(self, processed_by):
         """Create the actual LoanPayment/DeductionPayment records and mark
         matching advances deducted -- called once payment is made, mirrors

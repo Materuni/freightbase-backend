@@ -28,6 +28,23 @@ class SalaryViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             return [IsAuthenticated(), IsTenantMember(), IsFinance()]
         return super().get_permissions()
 
+    @action(detail=False, methods=["get"])
+    def mine(self, request):
+        """The requesting user's own salary records, regardless of role --
+        matches Thosmamis's `MySalariesView` (salary_views.py:288-296)."""
+        salaries = self.get_queryset().filter(employee=request.user).order_by("-year", "-month")
+        return Response(self.get_serializer(salaries, many=True).data)
+
+    @action(detail=False, methods=["get"], url_path="my-deduction-estimate")
+    def my_deduction_estimate(self, request):
+        """A live estimate of what would be deducted from the requesting
+        user's next salary run, computed from their real active loans/
+        fines/advances. See Salary.estimate_deductions_for()'s docstring
+        for why this is a real improvement over Thosmamis's own stub."""
+        base_salary = request.query_params.get("base_salary")
+        result = Salary.estimate_deductions_for(request.user, base_salary=base_salary)
+        return Response({k: str(v) for k, v in result.items()})
+
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
         salary = self.get_object()

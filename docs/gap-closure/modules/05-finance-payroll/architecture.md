@@ -114,3 +114,9 @@ Plain FK to `Fine` (not a GenericForeignKey to Loan+Fine — see `rules.md`'s de
 - **Altered by:** `Loan.process_payment()`, `Salary._apply_payment_deduction_side_effects()` — real branch debit for the loan disbursement; `LoanPayment`/`DeductionPayment` creation and advance `is_deducted` flips are ledger-only (no second branch movement — the money already moved when the salary itself was paid)
 - **Final destination:** `finance_loan`, `finance_loanpayment`, `finance_deductionpayment`, `finance_advancesalaryrequest` tables; `branches_branch.balance_<currency>`; `branches_branchtransaction` (loan disbursement only)
 - **Tenant isolation check:** all tenant-scoped by schema; confirmed by test, including a disbursement concurrency test
+
+## 7. Self-service surface (Phase C, 2026-08-11)
+
+`Salary.estimate_deductions_for(employee, month=None, year=None, base_salary=None)` — builds an unsaved `Salary(employee=..., month=..., year=...)` and calls `calculate_deductions()` on it, so the estimate always uses the exact same logic as a real salary run rather than a parallel implementation that could drift. Defaults to the current month/year. `base_salary` is optional (Freightbase has no per-tenant "current base salary" field on `User`/`Membership` the way Thosmamis's `User.base_salary` does — see `rules.md`); when omitted, the response reports the deduction total only, not a net figure.
+
+`SalaryViewSet.mine`/`my_deduction_estimate`, `LoanViewSet.mine`/`as_guarantor` — plain `@action(detail=False)` list endpoints filtering the same `get_queryset()` every other action on the viewset uses, scoped to `request.user`. No new permission class needed: `IsTenantMember` already guarantees the requester is a real member of the tenant, and the `employee=request.user`/`guarantor=request.user` filter is the entire self-service boundary.

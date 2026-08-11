@@ -31,13 +31,14 @@
 - [x] Docs updated; `README.md` tracker row updated
 
 ## Phase C — Salary estimate / employee self-service
-**Status:** Not started
+**Status:** ✅ Done (2026-08-11)
 **Depends on:** Phase B (needs real loans/fines/advances to estimate against) — met
 
-- [ ] `User.get_salary_estimate()`-equivalent (net of active deductions, without creating a `Salary` record)
-- [ ] Self-service list views: an employee's own salaries/loans (`MySalariesView`/`MyLoansView`-equivalent), scoped to `request.user` regardless of role
-- [ ] Tests: self-service scoping (employee A cannot see employee B's records via these endpoints even though both are tenant members)
-- [ ] Docs updated; `README.md` tracker row updated
+- [x] `Salary.estimate_deductions_for()` (net of active deductions, without creating a `Salary` record) — **a real improvement over Thosmamis's own live `User.salary_estimate()`**, which is a stub in the reference repo: every loan/fine/advance line is commented out with "will be implemented when Finance module is created," even though that module exists and works elsewhere in the same codebase. Wired for real here since Phase B made it trivial. See `rules.md`.
+- [x] Self-service list views: `SalaryViewSet.mine` (`MySalariesView`-equivalent), `LoanViewSet.mine`/`.as_guarantor` (`MyLoansView`/`GuarantorLoansView`-equivalent), scoped to `request.user` regardless of role. No self-service "mine" view for Fine/AdvanceSalaryRequest — confirmed Thosmamis has none either.
+- [x] `SalaryViewSet.my_deduction_estimate` — the HTTP surface for `estimate_deductions_for()`, optional `base_salary` query param for the net figure
+- [x] Tests: self-service scoping (employee A cannot see employee B's records via `mine`/`as_guarantor`), deduction estimate correctness, cross-tenant isolation (same user, two tenant memberships, zero leakage)
+- [x] Docs updated; `README.md` tracker row updated
 
 ## Explicitly out of scope (not forgotten — see `prd.md` §2 and `rules.md`)
 - `ProjectedEndOfMonthView`/`...PreviewView`/`GenerateSalariesFromProjectedView` — separate payroll-batch-generation subsystem, own phase or follow-on if requested
