@@ -17,21 +17,22 @@
 - [x] Full suite passing; committed locally (no push)
 
 ## Phase B — Loans, advances, fines, deduction wiring
-**Status:** Not started
-**Depends on:** Phase A (this module)
+**Status:** ✅ Done (2026-08-11)
+**Depends on:** Phase A (this module) — met
 
-- [ ] `Loan` model — 4-stage approval (guarantor → HOD → accountant → management); **guarantor stage is a per-instance FK check (`loan.guarantor == request.user`), not a role-permission class**
-- [ ] `LoanPayment` model
-- [ ] `AdvanceSalaryRequest` model — MD-only (Owner/Admin-tier) approval
-- [ ] `Fine` model (HR/disciplinary fine — distinct from `fleet.VehicleFine`, different domain)
-- [ ] `DeductionPayment` model — decide GenericForeignKey (Loan/Fine) vs. explicit FKs before implementing, don't default to copying Thosmamis's GFK without checking whether Freightbase's two-target case is simpler as explicit FKs
-- [ ] Wire `Salary.calculate_deductions()`/payment-time deduction side effects for real (`Salary.deductions` stops being a manual-entry-only field)
-- [ ] Tests: full 4-stage loan approval chain including guarantor-scoped authorization test (a non-guarantor HOD attempting the guarantor stage must be rejected), deduction auto-calculation correctness, cross-tenant isolation
-- [ ] Docs updated; `README.md` tracker row updated
+- [x] `Loan` model — 4-stage approval (guarantor → HOD → accountant → management); **guarantor stage is a per-instance FK check (`loan.guarantor == request.user`), not a role-permission class** — enforced in the model (`Loan.approve_at_level()`); HOD/Accountant/Management role checks live in the view (`apps.finance.permissions`), matching this codebase's established model/view split rather than Thosmamis's own serializer-does-both layering
+- [x] `LoanPayment` model — read-only via API (created internally by Salary's deduction wiring, matching Thosmamis exactly: no create view exists for it there either)
+- [x] `AdvanceSalaryRequest` model — Management-only (Owner/Admin-tier) approval, Finance-only payment marking
+- [x] `Fine` model (HR/disciplinary fine — distinct from `fleet.VehicleFine`, different domain); create/edit/deduction-status gated Finance-or-Management; no manual `pay` action (fines are salary-deduction-only, matching Thosmamis's own placeholder `FinePaymentView`)
+- [x] `DeductionPayment` model — **decided: plain FK to `Fine`, not a GenericForeignKey to Loan+Fine.** Grepped every `DeductionPayment(...)` call site in `thosmamis_backend`: it is only ever created for Fine — Loan deductions always go through the dedicated `LoanPayment` model instead. A plain FK is a strict simplification of an already Fine-only-in-practice model.
+- [x] Wired `Salary.calculate_deductions()`/`_apply_payment_deduction_side_effects()` for real — `Salary.deductions` can now be populated from active loans/fines/advances via `recalculate_deductions()`, and `process_payment()` creates the actual `LoanPayment`/`DeductionPayment` records and flips matching advances' `is_deducted` flag
+- [x] **Found and fixed a real bug ported from Thosmamis**: its own already-recorded-this-month guard compares `payment_date__year/month` (today's date, when the deduction runs) against the *salary's* month/year — so unless payroll happens to be processed in the same calendar month it's for, the guard never matches and a second call double-deducts. Fixed by matching on the salary reference itself instead (`description` for LoanPayment, the direct `salary` FK for DeductionPayment). Caught by `test_payment_side_effects_are_idempotent_on_second_call`. See `memory.md`.
+- [x] Tests: full 4-stage loan approval chain including guarantor-scoped authorization, self-approval blocks, sequencing guards, real branch-balance assertions for loan disbursement, deduction auto-calculation correctness (loan + fine + advance summed correctly, future-dated loans excluded), the idempotency fix, cross-tenant isolation, loan disbursement concurrency
+- [x] Docs updated; `README.md` tracker row updated
 
 ## Phase C — Salary estimate / employee self-service
 **Status:** Not started
-**Depends on:** Phase B (needs real loans/fines/advances to estimate against)
+**Depends on:** Phase B (needs real loans/fines/advances to estimate against) — met
 
 - [ ] `User.get_salary_estimate()`-equivalent (net of active deductions, without creating a `Salary` record)
 - [ ] Self-service list views: an employee's own salaries/loans (`MySalariesView`/`MyLoansView`-equivalent), scoped to `request.user` regardless of role

@@ -88,3 +88,75 @@ Invalid transitions:
 - Bulk-batch all-or-nothing pay/cancel: reuse `apps.cash.models.bulk_payment.BulkPaymentBatch`'s shape and reasoning directly for `SalaryBulkPaymentBatch` — same bug class it already fixed (Thosmamis's own bulk-pay not debiting per-item principal) applies here too.
 - Concurrency-safe sequential numbering: `ClearanceFile._next_file_number()`/`CashRequest._next_request_number()`'s `select_for_update` + retry-on-`IntegrityError` pattern, for `Invoice._next_invoice_number()`.
 - Role gates: `IsOwnerOrHOD` (approval-tier actions) and `IsFinance` (money-movement actions) from `apps.core.permissions` — do not add a new ad-hoc permission class for either tier.
+
+## 7. API surface (Phase B, 2026-08-11)
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET/POST | `/api/v1/loans/` | `IsTenantMember` | List/create loan requests (`employee` and `guarantor` both writable on create — matches Thosmamis's `LoanCreateSerializer`, which lets any tenant member name who the request is for) |
+| POST | `/api/v1/loans/{id}/approve/` | Inline, level-dependent | Body: `{"level": "guarantor"\|"hod"\|"accountant"\|"management", "action": "approve"\|"reject", "comment": "..."}`. Which permission gate applies depends on `level` (checked in the view body, not `permission_classes`, since DRF can't inspect the request body pre-dispatch): `guarantor` → `is_guarantor` (object-level, `loan.guarantor == request.user`); `hod` → `is_hod`; `accountant` → `is_accountant`; `management` → `is_management`. Rejects out-of-order/already-decided/self-approval per `design.md` §8. |
+| POST | `/api/v1/loans/{id}/pay/` | `IsFinance` | Disburse a fully-approved loan. Body: `{"branch": "<uuid>", "payment_method": "cash", ...}`. |
+| GET | `/api/v1/loan-payments/` | `IsTenantMember` | Read-only — repayment installments, created internally |
+| GET/POST | `/api/v1/fines/` | `IsTenantMember` (create/update inline-gated Finance-or-Management) | List/create HR fines |
+| POST | `/api/v1/fines/{id}/deduction-status/` | Finance-or-Management | Body: `{"deduction_status": "active"\|"paused"\|"cancelled"}`. Rejects moving a paid fine to anything but `cancelled`. |
+| GET/POST | `/api/v1/advance-salary-requests/` | `IsTenantMember` | Any tenant member can request an advance |
+| POST | `/api/v1/advance-salary-requests/{id}/approve/` | `is_management` (inline) | Management-only — distinct from Salary's `IsOwnerOrHOD` tier, which includes HOD |
+| POST | `/api/v1/advance-salary-requests/{id}/reject/` | `is_management` (inline) | |
+| POST | `/api/v1/advance-salary-requests/{id}/mark-paid/` | `IsFinance` | Requires `approval_status='approved'` |
+| GET | `/api/v1/deduction-payments/` | `IsTenantMember` | Read-only — created internally by `Salary`'s deduction wiring |
+
+## 8. State machines (Phase B)
+
+### Loan — 4-stage approval chain
+```
+guarantor: pending --(approve, is_guarantor)--> approved
+hod:       pending --(approve, is_hod, requires guarantor=approved)--> approved
+accountant: pending --(approve, is_accountant, requires hod=approved)--> approved
+management: pending --(approve, is_management, requires accountant<>pending)--> final_approval
+```
+Any level can instead go to `rejected` via `action=reject` (requires a comment) from the same preconditions. Invalid transitions:
+- Any level → itself when already decided: rejected, 400 ("already {status}")
+- A later level attempted before its predecessor is `approved`: rejected, 400, naming the specific missing predecessor
+- A later level attempted after its predecessor was `rejected`: rejected, 400
+- `hod`/`accountant` by the loan's own `employee` (self-approval): rejected, 403 — `management` has no such restriction (matches Thosmamis: MDs/superusers may approve their own loans at the final stage)
+- `guarantor` by anyone other than `loan.guarantor`: rejected, 403
+
+### Loan — payment_status
+```
+not_paid --(pay, IsFinance, requires is_fully_approved())--> paid
+```
+No `cancel_payment` — confirmed absent in Thosmamis (see `architecture.md` §5).
+
+### Fine — deduction_status
+```
+active <--> paused   (Finance-or-Management, any time unless paid)
+active/paused --(cancel)--> cancelled
+```
+Invalid: moving a `payment_status='paid'` fine to anything but `cancelled` — rejected, 400.
+
+### AdvanceSalaryRequest — approval_status / payment_status
+```
+pending --(approve, is_management)--> approved
+pending --(reject, is_management)--> rejected
+approved --(mark-paid, IsFinance)--> payment_status=paid
+```
+
+## 9. Permission matrix (Phase B)
+
+| Action | Owner/Admin | HOD | Finance | Guarantor (object-level) | Employee (self) | Other member |
+|---|---|---|---|---|---|---|
+| Create loan/advance/fine request | ✅* | ✅ | ✅ | — | ✅ | ✅ |
+| *Fine create/update | ✅ | ❌ | ✅ | — | ❌ | ❌ |
+| Loan guarantor approval | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Loan HOD approval | ❌ | ✅ (not own loan) | ❌ | — | ❌ | ❌ |
+| Loan accountant approval | ❌ | ❌ | ✅ (not own loan) | — | ❌ | ❌ |
+| Loan management (final) approval | ✅ | ❌ | ❌ | — | ✅ (self-approval allowed) | ❌ |
+| Loan disbursement (pay) | ❌ | ❌ | ✅ | — | ❌ | ❌ |
+| Advance approve/reject | ✅ | ❌ | ❌ | — | ❌ | ❌ |
+| Advance mark-paid | ❌ | ❌ | ✅ | — | ❌ | ❌ |
+| Fine deduction-status change | ✅ | ❌ | ✅ | — | ❌ | ❌ |
+
+## 10. Reused patterns (Phase B additions)
+
+- `apps.finance.permissions` (`is_guarantor`/`is_hod`/`is_accountant`/`is_management`) follows `apps.cash.permissions`/`apps.branches.permissions`'s established shape: module-specific function-based checks built on `apps.core.permissions._active_membership`, not new DRF permission classes, since the loan chain's per-level gating needs request-body-dependent logic that `permission_classes` can't express declaratively.
+- `Loan.process_payment()` reuses the exact `select_for_update`/`BranchTransaction` pattern already established by `Salary.process_payment()`/`VehicleFine.process_payment()` — no new payment mechanism introduced for Phase B.

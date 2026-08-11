@@ -1,5 +1,8 @@
 from django.contrib import admin
-from apps.finance.models import Invoice, InvoiceLineItem, Payment, Salary, SalaryBulkPaymentBatch
+from apps.finance.models import (
+    AdvanceSalaryRequest, DeductionPayment, Fine, Invoice, InvoiceLineItem,
+    Loan, LoanPayment, Payment, Salary, SalaryBulkPaymentBatch,
+)
 
 @admin.register(Invoice)
 class InvoiceAdmin(admin.ModelAdmin):
@@ -29,3 +32,33 @@ class SalaryAdmin(admin.ModelAdmin):
 class SalaryBulkPaymentBatchAdmin(admin.ModelAdmin):
     search_fields = ()
     list_filter = ("currency", "payment_method")
+
+
+@admin.register(Loan)
+class LoanAdmin(admin.ModelAdmin):
+    search_fields = ()
+    list_filter = ("status", "final_approval_status", "payment_status", "repayment_status")
+
+
+@admin.register(LoanPayment)
+class LoanPaymentAdmin(admin.ModelAdmin):
+    search_fields = ()
+    list_filter = ("status",)
+
+
+@admin.register(Fine)
+class FineAdmin(admin.ModelAdmin):
+    search_fields = ()
+    list_filter = ("status", "payment_status", "deduction_status")
+
+
+@admin.register(AdvanceSalaryRequest)
+class AdvanceSalaryRequestAdmin(admin.ModelAdmin):
+    search_fields = ()
+    list_filter = ("status", "approval_status", "payment_status")
+
+
+@admin.register(DeductionPayment)
+class DeductionPaymentAdmin(admin.ModelAdmin):
+    search_fields = ()
+    list_filter = ("status",)

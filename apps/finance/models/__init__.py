@@ -1,7 +1,16 @@
+from .advance_salary import AdvanceSalaryRequest
+from .deduction_payment import DeductionPayment
+from .fine import Fine
 from .invoice import Invoice
 from .invoice_line_item import InvoiceLineItem
+from .loan import Loan
+from .loan_payment import LoanPayment
 from .payment import Payment
 from .salary import Salary
 from .salary_bulk_payment import SalaryBulkPaymentBatch
 
-__all__ = ["Invoice", "InvoiceLineItem", "Payment", "Salary", "SalaryBulkPaymentBatch"]
+__all__ = [
+    "AdvanceSalaryRequest", "DeductionPayment", "Fine",
+    "Invoice", "InvoiceLineItem", "Loan", "LoanPayment", "Payment",
+    "Salary", "SalaryBulkPaymentBatch",
+]

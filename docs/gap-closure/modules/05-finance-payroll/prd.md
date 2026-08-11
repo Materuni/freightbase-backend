@@ -1,6 +1,6 @@
 # Module 5: Finance (Payroll / HR-Finance) — PRD
 
-**Status:** 🔴 Not started → 🟡 Partial after this pass (Phase A only)
+**Status:** 🟡 Partial — Phases A and B done; Phase C (self-service) not started
 **Last verified against live code:** 2026-08-11, re-verification pass against `thosmamis_backend` (the correct reference repo — see `docs/gap-closure/modules/03-operations-clearance/rules.md` for why that qualifier matters this session). `apps/finance/models/{salary,loan,fine,advance_salary,deduction_payment,salary_bulk_payment,invoice}.py` read in full; `views/{salary_views,loan_views,advance_salary_views,fine_views,invoice_views}.py` read for class/action lists.
 
 ## 1. Why this module matters
@@ -19,10 +19,10 @@ This is the biggest net-new build in the whole gap-closure program (alongside Mo
   - `SalaryBulkExportTxtView` — tied to a specific bank's bulk-payment upload file format. The flat file's own tenant-configuration note already flagged this as unconfirmable without a sample file from the business; still true, not resolved by re-verification.
   - `InvoiceLineItem.additional_charge`/`InvoicePayment.trip_payment` — both FK to Module 4 Phase D models (`TripAdditionalCharge`, `TripPayment`) that don't exist in Freightbase yet. `InvoiceLineItem.truck_assignment` *is* ported (Module 4's `TruckAssignment` exists); the other two links wait for Module 4 Phase D.
 
-**Phase B (next) — Loans, advances, fines, and wiring deductions into Salary:**
+**Phase B (done, 2026-08-11) — Loans, advances, fines, and wiring deductions into Salary:**
 - `Loan` (4-stage approval: guarantor → HOD → accountant → management) + `LoanPayment`
-- `AdvanceSalaryRequest`, `Fine`, `DeductionPayment` (generic FK to Loan/Fine)
-- Wire `Salary.calculate_deductions()`/payment-time deduction side effects for real, now that the models exist
+- `AdvanceSalaryRequest`, `Fine`, `DeductionPayment` (plain FK to `Fine`, not the generic FK to Loan/Fine originally scoped here — see `rules.md`, Loan deductions turned out to always go through `LoanPayment` instead in the real code)
+- Wired `Salary.calculate_deductions()`/payment-time deduction side effects for real, now that the models exist — and fixed a real double-deduction bug found in Thosmamis's own guard logic in the process (see `rules.md`)
 
 **Phase C (later) — Salary estimate / employee self-service:**
 - `User.salary_estimate()`-equivalent, `MyLoansView`/`MySalariesView`-equivalent self-service endpoints
@@ -32,16 +32,17 @@ This is the biggest net-new build in the whole gap-closure program (alongside Mo
 - As a cashier, I need to pay an approved salary (single or in a batch) and have it debit a real branch balance, so payroll is never a status flag with no money behind it.
 - As an accountant, I need to reverse a salary payment (or a whole bulk batch) if it was made in error, with the branch balance correctly credited back.
 - As a client-facing coordinator, I need an invoice to carry line items and a payment history, not just a single total, so a client invoice reflects what was actually billed and paid.
-- (Phase B, deferred) As an employee, I need to request a loan with a specific person named as guarantor, and have the guarantor stage gated to that specific person, not any HOD.
-- (Phase B, deferred) As a payroll accountant, I need loan/fine/advance deductions to apply automatically to the next salary run.
+- As an employee, I need to request a loan with a specific person named as guarantor, and have the guarantor stage gated to that specific person, not any HOD. (Phase B)
+- As a payroll accountant, I need loan/fine/advance deductions to apply automatically to the next salary run. (Phase B)
+- (Phase C, deferred) As an employee, I need to view my own salary estimate net of active deductions.
 
 ## 4. Acceptance criteria
 
 - [x] A salary can be approved, paid (debiting a real branch balance, single or bulk), and the payment reversed if needed — verified by tests, not just the model existing. (Phase A)
 - [x] An invoice can carry multiple line items and multiple payments, with totals/status recomputed correctly from both. (Phase A)
 - [x] Invoice numbers are generated server-side, concurrency-safe. (Phase A)
-- [ ] (Phase B, deferred) The 4-stage loan approval chain matches Thosmamis's behavior, including the guarantor stage being scoped to the specific named guarantor.
-- [ ] (Phase B, deferred) Loan/fine/advance deductions apply automatically to the next salary run.
+- [x] The 4-stage loan approval chain matches Thosmamis's behavior, including the guarantor stage being scoped to the specific named guarantor. (Phase B)
+- [x] Loan/fine/advance deductions apply automatically to the next salary run, and applying them twice does not double-deduct. (Phase B)
 - [ ] (Phase C, deferred) An employee can view their own salary estimate net of active deductions.
 
 ## 5. Dependencies

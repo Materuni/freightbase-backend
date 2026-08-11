@@ -78,3 +78,39 @@ New field: `notes` (TextField, blank) — Thosmamis's `InvoicePayment.notes` equ
 **Phase B (Loan/Fine/AdvanceSalaryRequest/DeductionPayment):** `Salary.calculate_deductions()`/`_apply_payment_deduction_side_effects()` belong in `apps/finance/models/salary.py`, called from `process_payment()`/`mark_as_paid()` right where Phase A's plain `deductions` field is currently just read as-is. Do not build Phase B's models first and bolt the wiring on after without re-reading Thosmamis's `Salary.calculate_deductions()` (read in full this session — see `memory.md`) to confirm the `start_date <= salary month/year` gating logic and the "lesser of monthly payment or remaining balance" rule are both still accurately understood.
 
 **Module 4 Phase D (trip financials):** `InvoiceLineItem.additional_charge` (→ `TripAdditionalCharge`) and `Payment.trip_payment`-equivalent (→ `TripPayment`) both wait for that phase's models to exist. When it lands, re-read this module's `InvoiceLineItem.save()` before adding the FK — Thosmamis's version structurally skips quotation-sync recompute for any line item with `additional_charge` set (a charge-mirror row, not a truck-assignment-driven row), a distinction that must be preserved.
+
+## 5. Data model (Phase B, 2026-08-11)
+
+### `Loan` (new)
+4-stage approval chain (`guarantor_approval_status`/`hod_approval_status`/`accountant_approval_status`/`final_approval_status`, each with its own `_comment`/`_approval_timestamp` and an approver FK except `guarantor`, which is the loan's own `guarantor` FK). `employee` (renamed from Thosmamis's `user_own_loan`, matching `Salary.employee`'s naming). `end_date` auto-computed on save from `start_date` + `loan_term_months` via a small local `_add_months()` helper (calendar-arithmetic, avoids adding `python-dateutil` as a direct dependency for the one thing Thosmamis's `relativedelta` is used for). `approve_at_level(level, action, user, comment)` is the single choke point for the whole chain — enforces sequencing/already-decided guards and the guarantor identity check; does **not** check HOD/Accountant/Management role membership (that's `LoanViewSet.approve`'s job via `apps.finance.permissions`, see `rules.md`). `process_payment()` real branch debit, same `select_for_update`/`BranchTransaction` pattern as `Salary`/`VehicleFine`. No `cancel_payment()` — confirmed Thosmamis has no loan-disbursement-cancellation feature anywhere in `loan.py`/`loan_views.py`.
+
+### `LoanPayment` (new)
+Monthly repayment installment against a disbursed `Loan` — distinct from `Loan.process_payment()` (the initial disbursement). `save()`/`void()` recompute `Loan.repayment_status` from active `loan_payments`. Read-only via API (created internally by `Salary`'s deduction wiring, matching Thosmamis: no create view exists for it there either — `LoanPaymentRecordSerializer` is defined but never wired to a view).
+
+### `Fine` (new)
+HR/disciplinary fine, distinct from `fleet.VehicleFine` (traffic/vehicle violations, a different domain, paid directly). `employee`, `amount`, `start_date`/`fine_term_months`/`end_date` (same auto-compute pattern as `Loan`), `payment_status`, `deduction_status` (active/paused/cancelled — `set_deduction_status()` enforces "a paid fine can only move to cancelled", matching `FineStatusUpdateView`'s guard exactly). No manual `pay` action — Thosmamis's own `FinePaymentView` is a placeholder that always responds "fines are automatically deducted from salary, no manual payment required" (confirmed real, not a gap).
+
+### `AdvanceSalaryRequest` (new)
+Employee-initiated (any tenant member), Management-only (Owner/Admin) approval via `approve()`/`reject()`, Finance-only `mark_as_paid()`. Deducted from salary in the month it's issued (`request_date__year/month` matched against the salary being processed).
+
+### `DeductionPayment` (new)
+Plain FK to `Fine` (not a GenericForeignKey to Loan+Fine — see `rules.md`'s decision). `save()`/`void()` recompute `Fine.payment_status`. Read-only via API — no dedicated view exists for it in Thosmamis either (grepped the whole reference repo, confirmed absent).
+
+### `Salary` (extended)
+`calculate_deductions()` — read-only sum of this month's active loan/fine/advance deductions, ported field-for-field from Thosmamis including the "started on or before this salary month/year" gate and the "lesser of monthly payment or remaining balance" rule. `recalculate_deductions()` — explicit, caller-invoked (not run automatically on every `save()`, matching Thosmamis). `_apply_payment_deduction_side_effects()` — called from `process_payment()`, creates the actual `LoanPayment`/`DeductionPayment` records and flips matching advances' `is_deducted` flag. **Fixed a real bug in the double-deduction guard** — see `rules.md`. `cancel_payment()` reverses the branch debit and matching advances' `is_deducted` flag, but not any `LoanPayment`/`DeductionPayment` records already created — a real asymmetry in Thosmamis's own implementation, ported as-is rather than "fixed" (see the model docstring for why).
+
+## 6. Data-flow maps, Phase B (RULES.md §4 template)
+
+### Loan.approve_at_level (all four stages)
+- **Source:** `POST /api/v1/loans/{id}/approve/` — body selects `level`
+- **Used by:** `Loan.process_payment()` (`is_fully_approved()` gate); `Salary.calculate_deductions()`/`_apply_payment_deduction_side_effects()` (reads `payment_status`/`final_approval_status`/`repayment_status`)
+- **Altered by:** `Loan.approve_at_level()` — one function per call, sequencing enforced inline
+- **Final destination:** `finance_loan` table, tenant schema
+- **Tenant isolation check:** `LoanViewSet.get_queryset()` tenant-scoped like every other endpoint in this program; confirmed by test
+
+### Loan.process_payment / Salary deduction wiring
+- **Source:** `POST /api/v1/loans/{id}/pay/`; `POST /api/v1/salaries/{id}/pay/` (triggers the deduction side effects as a consequence, not a separate call)
+- **Used by:** nothing downstream yet
+- **Altered by:** `Loan.process_payment()`, `Salary._apply_payment_deduction_side_effects()` — real branch debit for the loan disbursement; `LoanPayment`/`DeductionPayment` creation and advance `is_deducted` flips are ledger-only (no second branch movement — the money already moved when the salary itself was paid)
+- **Final destination:** `finance_loan`, `finance_loanpayment`, `finance_deductionpayment`, `finance_advancesalaryrequest` tables; `branches_branch.balance_<currency>`; `branches_branchtransaction` (loan disbursement only)
+- **Tenant isolation check:** all tenant-scoped by schema; confirmed by test, including a disbursement concurrency test

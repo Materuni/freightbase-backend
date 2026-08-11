@@ -22,6 +22,18 @@ Thosmamis has a separate `InvoicePayment` model; Freightbase's existing `Payment
 
 Thosmamis resolves the paying branch via `processed_by_user.get_primary_branch()`. Freightbase's `User` model has no equivalent "primary branch" concept — every other payment-processing method already built in this program (`VehicleFine.process_payment`, `CashRequest.process_payment`) takes `branch` as an explicit caller-supplied argument. Matched that existing convention rather than inventing a new user-branch lookup this module doesn't otherwise need.
 
+## Decision: `DeductionPayment` is a plain FK to `Fine`, not a GenericForeignKey to Loan+Fine
+
+Thosmamis declares `DeductionPayment.content_type`/`object_id` as a GFK limited to `('loan', 'fine')`. Grepping every `DeductionPayment(...)` call site in `thosmamis_backend` (`salary.py`'s two deduction-application methods, the only creators) shows it is only ever created for Fine — Loan deductions always go through the dedicated `LoanPayment` model instead. A plain FK to `Fine` is a strict simplification of an already Fine-only-in-practice model, not a reduction in scope. See `phases.md`.
+
+## Decision: loan approval-chain role checks live in the view, not the model
+
+`Loan.approve_at_level()` enforces workflow rules (sequencing, already-decided guards) and the guarantor identity check (a pure data comparison — no Membership/tenant lookup needed), but does **not** check whether the calling user actually holds the HOD/Accountant/Management role for the other three levels. That check happens in `LoanViewSet.approve` via `apps.finance.permissions.is_hod`/`is_accountant`/`is_management`. This diverges from Thosmamis, whose `LoanApprovalSerializer.save()` bundles both the permission check and the state transition together — but it matches this codebase's own established split (`Salary.approve()`, `VehicleFine.process_payment()`, etc. all trust their caller has already authorized the action via `permission_classes`/an inline view-level check). Kept consistent rather than reintroducing Thosmamis's layering for one model only.
+
+## A real bug found and fixed, not ported
+
+Thosmamis's `Salary._apply_payment_deduction_side_effects()` guards against double-deducting a loan/fine on a second call by checking `payment_date__year=year, payment_date__month=month` — but `payment_date` there is `timezone.now().date()` (today, when the deduction actually runs), while `year`/`month` are the *salary's* month/year. Unless payroll happens to be processed in the exact calendar month it's for, the guard compares the wrong dates and never matches, so a second call (e.g. a retried request) creates a duplicate `LoanPayment`/`DeductionPayment` and double-deducts the employee. Confirmed by reading the code directly and reproducing it in a test before fixing (`test_payment_side_effects_are_idempotent_on_second_call`, `apps/finance/tests/test_salary_deductions.py`). Fixed here by matching on the salary reference itself instead of a date range that was never actually the deduplication key that mattered. Documented per `RULES.md` §7 (live code is the source of truth) and this program's standing practice of fixing genuine money-correctness bugs rather than faithfully reproducing them.
+
 ## Tenant-configuration decisions already made for this module
 
 - Currency set is TZS/USD/ZMW, the same fixed set confirmed with the business for Module 1 (`branches.Branch.CURRENCY_BALANCE_FIELD_MAP`) — not re-litigated per module.
