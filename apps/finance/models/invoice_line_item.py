@@ -16,6 +16,16 @@ class InvoiceLineItem(StatusModel):
         "transportation.TruckAssignment", null=True, blank=True,
         on_delete=models.SET_NULL, related_name="invoice_line_items",
     )
+    additional_charge = models.OneToOneField(
+        "transportation.TripAdditionalCharge", null=True, blank=True,
+        on_delete=models.CASCADE, related_name="invoice_line_item",
+        help_text="Set when this line item mirrors a TripAdditionalCharge (Detention, "
+                   "Demurrage, etc). Left with truck_assignment=null on these rows -- "
+                   "matches Thosmamis's own convention (transportation.services."
+                   "trip_charge_service.create_trip_charge()), so any future "
+                   "truck-assignment-driven quotation resync can key off this field "
+                   "alone to skip charge-mirror rows.",
+    )
     description = models.TextField()
     quantity = models.DecimalField(max_digits=10, decimal_places=2, default=1)
     unit_price = models.DecimalField(max_digits=14, decimal_places=2)

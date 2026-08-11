@@ -42,16 +42,17 @@ This is the authoritative, checkbox-driven implementation tracker for this modul
 - [x] Extend `Driver`: license issue/expiry dates, `is_driver_license_valid()`, `days_until_license_expiry()` — confirmed live on `thosmamis_backend`'s `accounts.User` (drivers are `User` rows there): `driver_license_number`/`_issued_date`/`_expiry_date` + exactly these two method names, plus a third, `get_driver_license_status()`, also ported. **Directly contradicts an earlier, wrong-repo pass at this phase, which concluded Thosmamis has no license-tracking concept anywhere and built nothing.**
 - [x] Tests: license expiry warnings — `apps/fleet/tests/test_driver_license.py`, 7 tests. "Availability checks incorporating license validity" — re-verified and **deliberately not wired in**: Thosmamis's own live `User.is_available_for_trip()` has the exact same check explicitly commented out (`# License validation disabled for now: # and self.is_driver_license_valid()`) — a real, current Thosmamis product decision, not a Freightbase gap. `Driver.is_available_for_trip()` left unchanged, matching that. Full suite within `apps/fleet/` + `apps/transportation/`: 42/42 passing
 
-## Phase D — Trip financials & contracts (not started)
-**Status:** not started, partially blocked
-**Depends on:** Phase A (trip lifecycle must exist first). **2026-08-11 update:** Module 5 (Finance/Payroll) Phase A is now done — `finance.Invoice`/`InvoiceLineItem` are real, with `InvoiceLineItem.truck_assignment` already wired. The remaining block is narrower than previously documented: `InvoiceLineItem.additional_charge` (→ `TripAdditionalCharge`) and a `Payment`/trip-payment link (→ `TripPayment`) still need this phase's models to exist first — see Module 5's `architecture.md` §4 for the exact insertion points on the Invoice side.
+## Phase D — Trip financials & contracts
+**Status:** ✅ Done (2026-08-11)
+**Depends on:** Phase A (trip lifecycle) — met; Module 5 (Finance/Payroll) Phases A–C — met (Module 5 was fully done first, per the user's explicit sequencing)
 
-- [ ] `TripPayment` model + CRUD + confirm workflow (not blocked — self-contained)
-- [ ] `ContractTermTemplate` + `TripContractTerm` models (not blocked — self-contained, naturally tenant-configurable)
-- [ ] `TripAdditionalCharge` model + cancel action — buildable now; once it exists, add the `InvoiceLineItem.additional_charge` OneToOne on the Module 5 side (re-read Module 5's `architecture.md`/`rules.md` first — Thosmamis's version structurally skips quotation-sync recompute for charge-mirror line items, a distinction that must be preserved)
-- [ ] `TransportationExpense` model, FK'd to `cash.CashRequest`'s existing `trip` FK (Module 8 is complete, this link is not blocked)
-- [ ] Destination catalog model (optional — see flat file's tenant-configuration note, still undecided)
-- [ ] Tests: payment-confirm flow, expense-to-cash-request linkage, invoice-line-item-from-additional-charge flow now that Module 5 Phase A exists to test it against
+- [x] `TripPayment` model + CRUD + `confirm()` action, gated `can_manage_trip_financials` (Owner/Admin/HOD/Finance)
+- [x] `ContractTermTemplate` + `TripContractTerm` models — `TripContractTermSerializer` snapshots the template's text at creation time so a later template edit doesn't retroactively change an already-created trip's contract
+- [x] `TripAdditionalCharge` (+ `TripAdditionalChargeVehicle`) model + `cancel()` action, created exclusively through `apps.transportation.services.trip_charge_service.create_trip_charge()` — added the deferred `InvoiceLineItem.additional_charge` OneToOne on the Module 5 side in the same pass
+- [x] `TransportationExpense` model, `OneToOneField` to `cash.CashRequest`, `sync_from_cash_request()`/`mark_paid()`
+- [x] `Destination` catalog model (additive alongside `Trip.destination`'s free-text field, not a required FK — flat file's tenant-configuration note stays open, not resolved this phase)
+- [x] **Found and fixed two real bugs while testing, not ported as-is**: `Invoice.update_status_from_payments()` never demoted a `PAID` invoice back to `PARTIALLY_PAID` when `total_amount` grew afterward (Thosmamis special-cases around this only in `create_trip_charge()`, leaving every other caller broken — fixed at the root instead, on the Module 5 side); `TransportationExpense.incurred_at`'s `default=timezone.now` (a datetime) ported from Thosmamis broke DRF's DateField serialization on a freshly-created instance — fixed to `default=date.today`. See `rules.md`.
+- [x] Tests: payment-confirm flow + permission gate, charge-creates-mirrored-line-item + currency-mismatch/no-invoice rejections, charge-cancel-reverses-line-item, the PAID→PARTIALLY_PAID demotion fix, contract-term template snapshotting, expense sync/resync + mark-paid, cross-tenant isolation
 
 ---
 

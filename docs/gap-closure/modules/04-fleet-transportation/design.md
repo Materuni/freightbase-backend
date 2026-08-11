@@ -42,3 +42,22 @@ Thosmamis's own guards, read directly from `trip_views.py`, are **not exhaustive
 ## 5. Coupling point for Module 6 — see architecture.md §4
 
 Not repeated here; `architecture.md` is the authoritative reference for the fuel-checkpoint integration point so there's exactly one place to keep it accurate when Module 6 is built.
+
+## 6. API surface (Phase D, 2026-08-11)
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET/POST | `/api/v1/trip-payments/` | `IsTenantMember` (create/update/delete gated `can_manage_trip_financials`) | Client payments against a trip |
+| POST | `/api/v1/trip-payments/{id}/confirm/` | `can_manage_trip_financials` | Rejects: cancelled or already-confirmed payment (400) |
+| GET/POST | `/api/v1/trip-additional-charges/` | `IsTenantMember` (create gated `can_manage_trip_financials`) | List/create ad-hoc trip charges. Create goes through `create_trip_charge()`, not a plain serializer save — rejects: no invoice on the trip (400), charge currency mismatching the target invoice's currency (400) |
+| POST | `/api/v1/trip-additional-charges/{id}/cancel/` | `can_manage_trip_financials` | Body: `{"reason": "..."}`, required. Rejects: missing reason (400), already-cancelled charge (400) |
+| GET/POST | `/api/v1/contract-term-templates/` | `IsTenantMember` (create/update/delete gated `can_manage_trip_financials`) | Dashboard-editable defaults |
+| GET/POST | `/api/v1/trip-contract-terms/` | `IsTenantMember` | Per-trip terms; rejects a create with neither `template` nor `contract_term` (400) |
+| GET/POST | `/api/v1/destinations/` | `IsTenantMember` | Canonical destination catalog |
+| GET/POST | `/api/v1/transportation-expenses/` | `IsTenantMember` | Trip-scoped `CashRequest` reporting view |
+| POST | `/api/v1/transportation-expenses/{id}/resync/` | `IsTenantMember` | Re-pull amount/status snapshot from the linked cash request |
+
+## 7. Reused patterns (Phase D)
+
+- `create_trip_charge()`/`resolve_invoice_for_charge()` reuse `Invoice`/`InvoiceLineItem`'s existing recompute machinery (`InvoiceLineItem.save()`) rather than duplicating total-calculation logic — the mirrored line item's `save()` is what actually updates `invoice.subtotal`/`total_amount`.
+- `can_manage_trip_financials` (`apps/transportation/permissions.py`) follows the same function-based, `_active_membership`-built shape as `apps.cash.permissions`/`apps.branches.permissions`/`apps.finance.permissions` — not a new pattern.

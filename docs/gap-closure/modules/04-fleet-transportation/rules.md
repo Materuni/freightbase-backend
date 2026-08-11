@@ -41,3 +41,33 @@ Phase A's own scope note above ("Add these fields together with Phase B, not bef
 A first pass at Phase C, built against the wrong repo, concluded Thosmamis has no driver-license-validity concept anywhere — a repo-wide grep for `license`/`licence` in the wrong checkout found only two unrelated notification-email strings — and built nothing, on the reasoning that inventing a compliance rule with no source of truth would be worse than skipping it. Re-verified against the correct repo: this was wrong. `accounts.User` (drivers are `User` rows in Thosmamis) has real, live `driver_license_number`/`driver_license_issued_date`/`driver_license_expiry_date` fields and `is_driver_license_valid()`/`days_until_license_expiry()`/`get_driver_license_status()` methods — the exact method names Phase C's checklist named, which turned out not to be invented after all. Ported onto `fleet.Driver` field-for-field and method-for-method.
 
 **One thing confirmed real and deliberately *not* ported: license validity is not part of trip-assignment availability.** Thosmamis's own live `User.is_available_for_trip()` has the license check present in a comment but explicitly disabled: `# License validation disabled for now: # and self.is_driver_license_valid()`. This is a real, current Thosmamis product decision (not commented out by accident — the surrounding docstring says so explicitly: "Note: License validation is disabled for now"), not a gap Freightbase would be introducing by leaving it out. `Driver.is_available_for_trip()` ported unchanged from Phase A, license validity left as informational-only (surfaced via `get_driver_license_status()`/the new `license_expiring` list action), matching Thosmamis's actual current behavior rather than what a docstring comment might suggest Thosmamis "should" do.
+
+## Phase D (2026-08-11): trip financials & contracts
+
+**Re-verification against the correct repo, done cleanly this time** — `apps/transportation/models/{payment,charge,contract_terms,destination,expense}.py` and `apps/transportation/services/trip_charge_service.py` all read in full against `thosmamis_backend`. No wrong-repo incident this phase.
+
+### Decision: `InvoiceLineItem.additional_charge` finally added (deferred since Module 5 Phase A)
+
+Module 5 Phase A's `architecture.md` explicitly deferred this FK, pending `TripAdditionalCharge` existing. It now does — the field, and the `apps.transportation.services.trip_charge_service.create_trip_charge()`/`resolve_invoice_for_charge()` service functions, are ported from Thosmamis with one simplification: Thosmamis resolves a trip's invoices via `content_type`/`object_id` (matching its own `Invoice`'s GenericForeignKey design); Freightbase kept the explicit `Invoice.trip` FK (Module 5's own dual-FK decision), so `_trip_invoices(trip)` is a plain `Invoice.internal.filter(trip=trip)` — no ContentType lookup needed at all.
+
+### A real bug found and fixed in `Invoice.update_status_from_payments()`, not ported
+
+Thosmamis's version has a guard (`if self.invoice_status not in ['PARTIALLY_PAID', 'PAID']`) that prevents a `PAID` invoice from ever being demoted back to `PARTIALLY_PAID`, even when its `total_amount` grows afterward (e.g. a `TripAdditionalCharge` added post-payment) and `outstanding_amount` becomes positive again. Thosmamis works around this with a special-case correction bolted onto `create_trip_charge()` specifically, rather than fixing the shared method — meaning any *other* caller that grows `total_amount` after `PAID` (there is at least one: adding any `InvoiceLineItem`) still has the bug. Fixed at the root in `apps.finance.models.Invoice.update_status_from_payments()` itself (Module 5's model, edited here since this phase is what exposed the gap) — see Module 5's `rules.md` for the mirrored note there. `create_trip_charge()` here needs no special-case correction as a result.
+
+### Decision: `TransportationExpense.assignment` is caller-set, not auto-derived
+
+Thosmamis's `sync_from_cash_request()` derives `assignment` from `cash_request.related_object` (a GenericForeignKey covering several source types, including `TruckTripAssignment`). Freightbase's `CashRequest` has direct `trip`/`clearance_file`/`vehicle` FKs instead of one generic relation — there is no assignment reference on the cash-request side to derive from. `TransportationExpense.assignment` is a plain FK the caller sets explicitly at creation instead.
+
+### A real bug found and fixed, not ported: `incurred_at`'s default
+
+Thosmamis's `TransportationExpense.incurred_at` is a `DateField(default=timezone.now)` — `timezone.now()` returns a `datetime`, not a `date`. This slips past Django's own validation (the ORM coerces on save), but DRF's serializer rejects it on read-back for a freshly-created, not-yet-reloaded instance ("Expected a `date`, but got a `datetime`"), caught by `test_expense_syncs_from_cash_request` on the first run. Fixed to `default=date.today`.
+
+### `IsMDorHODorTransportationManager`/`CanManageTripCharges` mapped without a "Transportation Manager" role
+
+Freightbase's Module 1 role/archetype set has no equivalent to Thosmamis's "Transportation Manager" job title. `apps.transportation.permissions.can_manage_trip_financials()` gates on Owner/Admin, HOD, or Finance archetype — matches every other trip-adjacent money-movement gate already established in this program (e.g. `VehicleFine.pay`'s `IsOwnerOrHOD`), not a new role invented for this phase alone.
+
+### Not ported this phase
+
+- `Trip.destination` stays a free-text field; `Destination` is an additive catalog, not (yet) a required FK — matches the flat file's own tenant-configuration note that this was undecided, still true.
+- `TripAdditionalChargeVehicle`'s multi-truck linking is real and ported (matches Thosmamis field-for-field), but it's record-keeping only — the charge `amount` is never split or multiplied across the linked trucks, matching Thosmamis's own explicit design intent.
+- No `ContractTermTemplate`/`TripContractTerm` view surface exists in Thosmamis at all (confirmed by grepping every `apps/transportation/views/*.py` file) — Freightbase built plain `ModelViewSet`s for both anyway, since the models are otherwise inert without any way to manage them via API; this is additive, not a port of a missing Thosmamis feature.

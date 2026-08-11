@@ -85,3 +85,36 @@ Five models, not one merged one (correcting an earlier wrong-repo pass — see `
 Thosmamis's `TripStartView` calls `assignment.attribute_balance_to_trip(user, notes=...)` for every assignment right after setting `trip_status = 'IN_PROGRESS'` — a ledger-only carryover of each truck's fuel balance onto the trip, no balance mutation. Its `TripCompleteView` runs a **fuel completion gate** before allowing completion: blocks if any `FuelConsumptionCheckpoint` on the trip is still open (`to_odometer_reading` unset), or if a truck has fuel attributed but zero consumption recorded — unless the caller passes `force_complete=true` with an `override_reason`, which gets appended to `trip.special_instructions`.
 
 **When Module 6 is built:** both hooks belong in `apps/transportation/services/trip_lifecycle.py`'s `start_trip()` and `complete_trip()` functions, called right where these bullet points sit in the current implementation (see the functions' bodies — the insertion points are marked with a comment referencing this section). Do not build Module 6's checkpoint models first and bolt the hook on after without re-reading this module's `start_trip()`/`complete_trip()` to confirm the insertion points are still accurate.
+
+## 5. Data model (Phase D, 2026-08-11)
+
+### `TripPayment` (new)
+Client payment against a trip — advance/partial/final/adjustment. `payment_status` (pending/received/confirmed/cancelled); `save()` auto-sets `received_date` when status moves to received/confirmed. `confirm()` — single choke point, rejects confirming a cancelled or already-confirmed payment. Create/update/delete/confirm gated `can_manage_trip_financials` (Owner/Admin/HOD/Finance).
+
+### `TripAdditionalCharge` + `TripAdditionalChargeVehicle` (new)
+Ad-hoc billable charge (Detention/Demurrage/Border Delay/Storage/Other), created exclusively through `apps.transportation.services.trip_charge_service.create_trip_charge()` — never directly via the model manager — because creation must also create the mirrored `finance.InvoiceLineItem` (`InvoiceLineItem.additional_charge`, added this phase — see Module 5's `architecture.md` §4, no longer deferred) and recompute the target invoice. `cancel(user, reason)` reverses both: voids the mirrored line item, recomputes the invoice, appends a timestamped reason to `notes`. `TripAdditionalChargeVehicle` is record-keeping only (which additional trucks were held together) — the charge `amount` is never split across them. Both create and cancel gated `can_manage_trip_financials`.
+
+### `ContractTermTemplate` + `TripContractTerm` (new)
+Dashboard-editable default contract terms (`ContractTermTemplate`, gated `can_manage_trip_financials` to manage, open to read) and per-trip terms (`TripContractTerm`, open to any tenant member to create/list — no Thosmamis view exists for either, see `rules.md`). `TripContractTermSerializer.create()` snapshots the template's `contract_term` text at creation time rather than storing a live reference only — editing a template later doesn't retroactively change an already-created trip's contract.
+
+### `Destination` (new)
+A canonical destination catalog, additive alongside `Trip.destination`'s existing free-text field — not (yet) a required FK, matching the flat file's still-undecided tenant-configuration note.
+
+### `TransportationExpense` (new)
+A normalized, trip/truck-scoped read view of a `cash.CashRequest` disbursement — `cash_request` is a required `OneToOneField`, so the money movement itself stays owned by `CashRequest.process_payment()` (Module 8); this model only mirrors the amounts/status for trip-level reporting. `sync_from_cash_request()` re-pulls `amount_requested`/`amount_approved`/`currency`/`operational_status` from the linked request — `assignment` stays caller-set (see `rules.md`). `mark_paid()` is a simple status setter for cases outside the normal cash-request sync path.
+
+## 6. Data-flow maps, Phase D (RULES.md §4 template)
+
+### create_trip_charge / TripAdditionalCharge.cancel
+- **Source:** `POST /api/v1/trip-additional-charges/`, `POST .../{id}/cancel/`
+- **Used by:** nothing downstream yet
+- **Altered by:** `apps.transportation.services.trip_charge_service.create_trip_charge()` (charge + mirrored `InvoiceLineItem`, one atomic block), `TripAdditionalCharge.cancel()` (voids the line item, recomputes the invoice)
+- **Final destination:** `transportation_tripadditionalcharge`, `transportation_tripadditionalchargevehicle`, `finance_invoicelineitem`, `finance_invoice` tables, tenant schema
+- **Tenant isolation check:** all tenant-scoped by schema; confirmed by test
+
+### TransportationExpense.sync_from_cash_request
+- **Source:** `POST /api/v1/transportation-expenses/{id}/resync/` (also called once automatically on create)
+- **Used by:** trip-level expense reporting (read-only aggregation, not built this phase beyond the model/viewset itself)
+- **Altered by:** `TransportationExpense.sync_from_cash_request()` — reads `cash.CashRequest`, writes only this model's own snapshot fields; never touches the `CashRequest` or its branch balance
+- **Final destination:** `transportation_transportationexpense` table, tenant schema
+- **Tenant isolation check:** tenant-scoped by schema; the linked `CashRequest` is resolved via a plain FK already confirmed tenant-scoped in Module 8

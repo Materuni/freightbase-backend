@@ -80,7 +80,18 @@ class Invoice(StatusModel):
     def update_status_from_payments(self):
         """Recompute paid_amount/outstanding_amount from active payments
         and derive invoice_status. No-op for a cancelled invoice -- matches
-        Thosmamis's own guard exactly (see design.md §2)."""
+        Thosmamis's own guard exactly (see design.md §2).
+
+        The middle branch deliberately has no "only if not already paid"
+        guard -- Thosmamis's own version has one (`if self.invoice_status
+        not in ['PARTIALLY_PAID', 'PAID']`), which is a real bug: it means
+        a PAID invoice whose total_amount grows afterward (e.g. a
+        TripAdditionalCharge added post-payment, Module 4 Phase D) never
+        gets demoted back to PARTIALLY_PAID even though outstanding_amount
+        is now positive. Thosmamis works around this with a special-case
+        correction inside create_trip_charge() rather than fixing the root
+        cause; fixed here instead so every caller of this method benefits,
+        not just the trip-charge path. See rules.md."""
         from django.db.models import Sum
 
         if self.invoice_status == "cancelled":
@@ -91,8 +102,7 @@ class Invoice(StatusModel):
         if self.paid_amount >= self.total_amount and self.total_amount > 0:
             self.invoice_status = "paid"
         elif self.paid_amount > 0:
-            if self.invoice_status not in ("partially_paid", "paid"):
-                self.invoice_status = "partially_paid"
+            self.invoice_status = "partially_paid"
         elif self.invoice_status == "paid":
             self.invoice_status = "sent" if self.sent_date else "draft"
 
