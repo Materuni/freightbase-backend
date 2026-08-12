@@ -2,6 +2,7 @@ from django.contrib import admin
 from apps.fuel.models import (
     FuelProvider, FuelStation, FuelOrder, FuelOrderApproval, SettlementLedgerEntry,
     TruckFuelBalance, TruckFuelTransaction, TruckFuelResetLog, OfficeAsset, FuelPriceSnapshot,
+    FuelCheckpointCity, FuelCheckpoint, TripFuelCheckpoint, FuelConsumptionCheckpoint,
 )
 
 @admin.register(FuelProvider)
@@ -61,5 +62,28 @@ class OfficeAssetAdmin(admin.ModelAdmin):
 class FuelPriceSnapshotAdmin(admin.ModelAdmin):
     list_display = ("provider", "price_per_liter", "currency", "effective_from", "effective_to")
     list_filter = ("currency",)
+
+
+@admin.register(FuelCheckpointCity)
+class FuelCheckpointCityAdmin(admin.ModelAdmin):
+    list_display = ("city_name", "country")
+    list_filter = ("country",)
+
+
+@admin.register(FuelCheckpoint)
+class FuelCheckpointAdmin(admin.ModelAdmin):
+    list_display = ("from_location", "to_location", "truck_type", "fuel_ratio", "distance_km")
+    list_filter = ("truck_type", "fuel_ratio")
+
+
+@admin.register(TripFuelCheckpoint)
+class TripFuelCheckpointAdmin(admin.ModelAdmin):
+    list_display = ("trip", "fuel_checkpoint", "sequence")
+
+
+@admin.register(FuelConsumptionCheckpoint)
+class FuelConsumptionCheckpointAdmin(admin.ModelAdmin):
+    list_display = ("truck_assignment", "fuel_checkpoint", "total_distance", "fuel_consumed_liters", "checkpoint_date")
+    list_filter = ("fuel_checkpoint__truck_type",)
 
 

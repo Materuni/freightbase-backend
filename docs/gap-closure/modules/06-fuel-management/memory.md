@@ -39,6 +39,22 @@
 
 ---
 
+### 2026-08-12 — Deferred checkpoint half, chunk 3 of 3: views/endpoints — Phase D now fully done
+
+**Who/what:** Cowork session, continuing directly from chunk 2's commit (`e028dc4`). This closes out Module 6 Phase D entirely.
+
+**What was built:** `FuelCheckpointCityViewSet`/`FuelCheckpointViewSet`/`TripFuelCheckpointViewSet` (plain CRUD); `FuelConsumptionCheckpointViewSet` with a `create()` that auto-derives `from_odometer_reading` from the assignment's previous checkpoint (chaining) under a `select_for_update` lock on the `TruckAssignment` row, matching Thosmamis's `FuelConsumptionCheckpointCreateSerializer.create()`; a `bulk_create_for_trip` action (one checkpoint per active assignment, skipping ones with an already-open row by default); `TripViewSet.fuel_summary` (aggregates `get_trip_fuel_liters_summary()` across a trip's assignments) and `TripViewSet.attribute_fuel_balance` (manual/late carry-over attribution).
+
+**Real bug found and fixed:** `FuelConsumptionCheckpoint.save()` does raw Python Decimal arithmetic (`to_odometer_reading - from_odometer_reading`) directly on the assigned attributes. When a view creates a model instance from raw request-body values via `.objects.create(to_odometer_reading=request.data.get(...))`, Django does **not** coerce those values to the field's Python type on plain attribute assignment the way serializer/form validation does — they stay as whatever JSON gave us (a string), and `"250" - Decimal("100")` raises `TypeError`. Chaining-derived values (pulled from a previous checkpoint's own DB-typed field) were fine; only values sourced directly from `request.data` broke. Fixed with a small `_to_decimal()` coercion helper applied to every odometer/ratio-override value before it reaches `.create()`. Worth remembering for any other view that creates a model instance directly from `request.data` rather than through a `ModelSerializer` (which would have coerced this automatically) — this program has done both patterns depending on the endpoint's shape.
+
+**Design choice:** Thosmamis returns a structured JSON error body in a few checkpoint-adjacent views; this port keeps the flat `{"detail": "..."}` shape used everywhere else in this program instead, for consistency.
+
+**Tests:** `apps/fuel/tests/test_fuel_checkpoint_views.py`, 10 tests, all passed after the fix above. Full `apps/fuel` + `apps/transportation` suite re-run to confirm zero regressions.
+
+**Outcome:** Module 6 Phase D is now fully done (`phases.md`, `prd.md`, `README.md` updated). The only remaining deliberately-deferred piece in this module is the settlement ledger's tire-medium half, correctly blocked on Module 13 per Phase B's decision — not a gap, a real dependency.
+
+---
+
 ### 2026-08-11 — Phase B unblocked: the "genuine blocker" was under-researched, not actually unresolvable
 
 **Who/what:** Cowork session, prompted by the user asking what the pending business decision actually was before deciding it.

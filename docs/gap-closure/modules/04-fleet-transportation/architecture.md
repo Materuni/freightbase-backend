@@ -80,11 +80,11 @@ Five models, not one merged one (correcting an earlier wrong-repo pass — see `
 - **Final destination:** response body only, not persisted
 - **Tenant isolation check:** `DriverViewSet.get_queryset()` is tenant-scoped like every other endpoint in this program
 
-## 4. Coupling point for Module 6 (Fuel Management) — documented, not built
+## 4. Coupling point for Module 6 (Fuel Management) — built (2026-08-12)
 
 Thosmamis's `TripStartView` calls `assignment.attribute_balance_to_trip(user, notes=...)` for every assignment right after setting `trip_status = 'IN_PROGRESS'` — a ledger-only carryover of each truck's fuel balance onto the trip, no balance mutation. Its `TripCompleteView` runs a **fuel completion gate** before allowing completion: blocks if any `FuelConsumptionCheckpoint` on the trip is still open (`to_odometer_reading` unset), or if a truck has fuel attributed but zero consumption recorded — unless the caller passes `force_complete=true` with an `override_reason`, which gets appended to `trip.special_instructions`.
 
-**When Module 6 is built:** both hooks belong in `apps/transportation/services/trip_lifecycle.py`'s `start_trip()` and `complete_trip()` functions, called right where these bullet points sit in the current implementation (see the functions' bodies — the insertion points are marked with a comment referencing this section). Do not build Module 6's checkpoint models first and bolt the hook on after without re-reading this module's `start_trip()`/`complete_trip()` to confirm the insertion points are still accurate.
+**Built:** both hooks now live in `apps/transportation/services/trip_lifecycle.py`'s `start_trip()` and `complete_trip()` functions, exactly where this section said they would. `Trip.special_instructions` was added as part of this work. See Module 6's `docs/gap-closure/modules/06-fuel-management/phases.md` (Phase D, checkpoint half chunk 2) and `memory.md` for the implementation pass; one deliberate deviation from Thosmamis noted there — Freightbase's guard raises a plain-string `ValueError` (this program's established pattern) rather than porting Thosmamis's structured JSON `blockers` array.
 
 ## 5. Data model (Phase D, 2026-08-11)
 

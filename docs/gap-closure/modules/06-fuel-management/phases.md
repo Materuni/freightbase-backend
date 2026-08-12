@@ -39,7 +39,7 @@
 - [x] Tests: issuance wiring (with/without a resolvable vehicle), consumption draw-down + insufficient-balance rejection, adjustment (positive/negative-result-rejected/role-gated), reset (baseline + audit log + role-gated), recalculate, statistics, statement running-balance, transaction list filter, cross-tenant isolation — `apps/fuel/tests/test_truck_fuel.py`, 14 tests
 
 ## Phase D — Checkpoints, settlement ledger, price snapshots, office assets
-**Status:** 🟡 Partial (2026-08-12) — small pieces done; structured checkpoints deliberately deferred to its own pass
+**Status:** ✅ Done (2026-08-12) — settlement ledger tire-medium half remains correctly blocked on Module 13 (see `rules.md`), not a gap in this phase
 **Depends on:** Phase B (settlement ledger settles provider balances) — met; coordinate checkpoints with Module 4's already-documented coupling point (`04-fleet-transportation/architecture.md` §4) before building the deferred half
 
 **Scope split (2026-08-12):** Re-read Thosmamis's checkpoint system in full (`models/fuel_checkpoint.py`, `TruckAssignment.compute_from_orders_liters()`/`compute_from_balance_liters()`/`attribute_balance_to_trip()`/`get_trip_fuel_liters_summary()` in `transportation/models/trip.py`, the fuel-completion gate in `transportation/views/trip_views.py`) — it's a genuinely large, separately-evolved feature (19 migrations in Thosmamis, including production backfill/bug-fix migrations), with its own `FuelOrderTruckAllocation` model not yet even scoped on the Freightbase side. Given a live time constraint this session, split Phase D: ship the small, self-contained pieces first (`FuelPriceSnapshot`, `OfficeAsset` + `FuelOrder.office_asset`), then work the deferred checkpoint half in its own dedicated, further-chunked pass (started 2026-08-12) rather than compress a business-critical trip-completion gate into one rushed implementation. Human-confirmed via AskUserQuestion, not assumed.
@@ -60,9 +60,14 @@
 - [x] `TripViewSet.complete` action passes `force_complete`/`override_reason`/`user` through; `TripSerializer` exposes `special_instructions` (read-only)
 - [x] Tests: `apps/transportation/tests/test_trip_fuel_hooks.py`, 11 tests (carryover attribution with/without a user, zero-balance no-op, open-checkpoint block, fuel-without-consumption block, clean completion with no fuel activity, clean completion when consumption matches, force_complete without/with reason, wrong-status guard still enforced, cross-tenant isolation)
 
-**Checkpoint half, chunk 3 of 3 — views/serializers/endpoints:**
-- [ ] Checkpoint CRUD, bulk-create-per-trip, trip fuel summary endpoint, manual attribute-balance action. **Not started.**
-- [ ] Settlement ledger tire-medium half — still correctly blocked on Module 13 (unchanged from Phase B's decision, see `rules.md`)
+**Checkpoint half, chunk 3 of 3 (2026-08-12) — views/serializers/endpoints, done:**
+- [x] `FuelCheckpointCityViewSet`/`FuelCheckpointViewSet`/`TripFuelCheckpointViewSet` — plain CRUD
+- [x] `FuelConsumptionCheckpointViewSet` — `create()` auto-derives `from_odometer_reading` from the assignment's previous checkpoint (chaining) under a `select_for_update` lock; `update`/`partial_update` odometer-only
+- [x] `bulk_create_for_trip` action — one checkpoint per active assignment on a trip for a given segment, `skip_existing_open` default True
+- [x] `TripViewSet.fuel_summary` (per-assignment + rolled-up trip totals) and `TripViewSet.attribute_fuel_balance` (manual/late carry-over attribution) actions
+- [x] Tests: `apps/fuel/tests/test_fuel_checkpoint_views.py`, 10 tests (city/segment CRUD, first-checkpoint-requires-from-odometer, chaining via a real request, odometer update, bulk-create covering all assignments, bulk-create skipping an open row, trip fuel-summary aggregation, attribute-balance with and without something to attribute, cross-tenant isolation). Found and fixed a real bug: JSON request values reaching `FuelConsumptionCheckpoint.save()`'s raw Decimal arithmetic as strings, not yet coerced — Django doesn't coerce field values on plain attribute assignment the way serializer validation does.
+
+Module 6 Phase D's structured-checkpoint half is now feature-complete (all 3 chunks done). Settlement ledger tire-medium half remains correctly blocked on Module 13 (unchanged from Phase B's decision, see `rules.md`).
 - [x] Tests: `apps/fuel/tests/test_price_snapshot_office_asset.py`, 5 tests (create, FuelOrder linkage, filter-by-provider, non-positive-price rejection, cross-tenant isolation)
 
 ---

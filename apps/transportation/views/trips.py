@@ -60,6 +60,59 @@ class TripViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     def cancel(self, request, pk=None):
         return self._run_transition(trip_lifecycle.cancel_trip, reason=request.data.get("reason", ""))
 
+    @action(detail=True, methods=["get"], url_path="fuel-summary")
+    def fuel_summary(self, request, pk=None):
+        """Trip-level fuel summary: per-assignment totals plus a rolled-up
+        trip total. See apps.fuel's TruckAssignment.get_trip_fuel_liters_summary()
+        for what each figure means; the full multi-cause reconciliation
+        diagnostics from Thosmamis are deliberately not ported here (see
+        Module 6's rules.md) -- just the reconciliation-gap number."""
+        from decimal import Decimal
+
+        trip = self.get_object()
+        rows = []
+        totals = {"from_orders": Decimal("0.00"), "from_balance": Decimal("0.00"), "total_issued": Decimal("0.00"),
+                   "consumed": Decimal("0.00"), "remaining_for_trip": Decimal("0.00"), "truck_current": Decimal("0.00")}
+        for assignment in trip.truck_assignments.exclude(assignment_status="cancelled").select_related("vehicle", "driver"):
+            s = assignment.get_trip_fuel_liters_summary()
+            totals["from_orders"] += s["from_orders_liters"]
+            totals["from_balance"] += s["from_balance_liters"]
+            totals["total_issued"] += s["total_issued_liters"]
+            totals["consumed"] += s["consumed_liters"]
+            totals["remaining_for_trip"] += s["remaining_for_trip_liters"]
+            totals["truck_current"] += s["truck_current_liters"]
+            rows.append({
+                "assignment_id": str(assignment.id),
+                "vehicle_plate": assignment.vehicle.plate_number,
+                "driver_name": assignment.driver.full_name,
+                **{k: str(v) if isinstance(v, Decimal) else v for k, v in s.items()},
+            })
+        return Response({
+            "trip_id": str(trip.id), "trip_reference": trip.reference,
+            **{f"total_{k}_liters": str(v) for k, v in totals.items()},
+            "assignments": rows,
+        })
+
+    @action(detail=True, methods=["post"], url_path="attribute-fuel-balance")
+    def attribute_fuel_balance(self, request, pk=None):
+        """Manually attribute carry-over truck fuel to this trip (ledger-only)
+        for one assignment -- the same operation start_trip() runs
+        automatically, exposed here for a late/re-attribution case."""
+        trip = self.get_object()
+        assignment_id = request.data.get("assignment")
+        assignment = trip.truck_assignments.filter(pk=assignment_id).first() if assignment_id else trip.truck_assignments.first()
+        if assignment is None:
+            return Response({"detail": "No matching truck assignment on this trip."}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        liters = request.data.get("liters")
+        try:
+            txn = assignment.attribute_balance_to_trip(request.user, liters=liters, notes=request.data.get("notes", ""))
+        except ValueError as e:
+            return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
+        if txn is None:
+            return Response({"detail": "Nothing to attribute."}, status=http_status.HTTP_200_OK)
+        return Response({"liters": str(txn.liters), "transaction_id": str(txn.id)}, status=http_status.HTTP_201_CREATED)
+
 
 class TruckAssignmentViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = TruckAssignmentSerializer

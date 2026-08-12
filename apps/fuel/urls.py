@@ -6,6 +6,9 @@ from apps.fuel.views.fuel_orders import FuelOrderViewSet
 from apps.fuel.views.truck_fuel import TruckFuelBalanceViewSet, TruckFuelTransactionViewSet
 from apps.fuel.views.office_asset import OfficeAssetViewSet
 from apps.fuel.views.price_snapshot import FuelPriceSnapshotViewSet
+from apps.fuel.views.fuel_checkpoint import (
+    FuelCheckpointCityViewSet, FuelCheckpointViewSet, FuelConsumptionCheckpointViewSet, TripFuelCheckpointViewSet,
+)
 
 app_name = "fuel"
 router = DefaultRouter()
@@ -17,4 +20,8 @@ router.register("truck-fuel-balances", TruckFuelBalanceViewSet, basename="truck-
 router.register("truck-fuel-transactions", TruckFuelTransactionViewSet, basename="truck-fuel-transaction")
 router.register("office-assets", OfficeAssetViewSet, basename="office-asset")
 router.register("price-snapshots", FuelPriceSnapshotViewSet, basename="price-snapshot")
+router.register("fuel-checkpoint-cities", FuelCheckpointCityViewSet, basename="fuel-checkpoint-city")
+router.register("fuel-checkpoints", FuelCheckpointViewSet, basename="fuel-checkpoint")
+router.register("trip-fuel-checkpoints", TripFuelCheckpointViewSet, basename="trip-fuel-checkpoint")
+router.register("fuel-consumption-checkpoints", FuelConsumptionCheckpointViewSet, basename="fuel-consumption-checkpoint")
 urlpatterns = router.urls

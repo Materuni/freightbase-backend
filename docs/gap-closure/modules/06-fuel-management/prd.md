@@ -1,6 +1,6 @@
 # Module 6: Fuel Management — PRD
 
-**Status:** 🟡 Partial — Phases A (order lifecycle), B (provider financial accounts, cash + credit only), and C (truck fuel ledger) done; Phase D partial (price snapshots + office assets done, structured checkpoints deliberately deferred — see rules.md)
+**Status:** 🟢 Feature-complete for documented scope — Phases A (order lifecycle), B (provider financial accounts, cash + credit only), C (truck fuel ledger), and D (price snapshots, office assets, structured checkpoints, trip-lifecycle fuel hooks) all done. Settlement ledger tire-medium half remains correctly blocked on Module 13, not a gap.
 **Last verified against live code:** 2026-08-11, re-verification pass against `thosmamis_backend` (the correct reference repo). `apps/fuel_management/models/{fuel_order,fuel_order_approval}.py`, `services/fuel_order_service.py`, `views/fuel_order_views.py`, `services/ledger.py`, `models/provider.py` read in full. Freightbase's existing `apps/fuel` state confirmed directly at each phase, matching the flat file's own characterization exactly — no drift.
 
 ## 1. Why this module matters
@@ -42,8 +42,8 @@ This module is genuinely larger than "add the fuel order state machine," though 
 - [x] Orders are queryable by trip and by truck assignment; a stats-by-provider report exists. (Phase A)
 - [x] (Phase B, scoped to cash + credit only) Provider deposit-cash/repay-credit and credit-on-issue operations correctly reflect balance changes; tire-barter explicitly out of scope until Module 13 exists.
 - [x] (Phase C) Every truck has a running fuel balance that updates correctly on each transaction.
-- [x] (Phase D, partial) Price snapshots and office assets exist.
-- [ ] (Phase D, deferred to its own pass) Structured consumption checkpoints and the trip-lifecycle carryover/completion-gate hooks — see rules.md's 2026-08-12 decision.
+- [x] (Phase D) Price snapshots and office assets exist.
+- [x] (Phase D) Structured consumption checkpoints exist, with a working chaining/select_for_update-locked create path, and the trip-lifecycle carryover-attribution/completion-gate hooks are wired into `start_trip()`/`complete_trip()`.
 
 ## 5. Dependencies
 
@@ -54,8 +54,9 @@ This module is genuinely larger than "add the fuel order state machine," though 
 
 | Blocks | Why |
 |---|---|
-| Module 4's fuel-checkpoint coupling point (`architecture.md` §4) | Checkpoint planning/carryover attribution needs this module's later phase |
 | Module 13 (Inventory) | Provider financial accounts (Phase B) are the other half of the tire-for-fuel-value integration Module 13's own scoping needs to account for |
+
+Module 4's fuel-checkpoint coupling point (`architecture.md` §4) is resolved as of Phase D (2026-08-12) — `start_trip()`/`complete_trip()` now carry the carryover-attribution/completion-gate hooks this module was blocking.
 
 ## 6. Success metrics
 
