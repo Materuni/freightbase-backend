@@ -37,3 +37,23 @@
 **Next steps:** Phase B (workflow completions — `close`/`create-exbond`/`remove-chassis`/bulk chassis-status actions) is the next unblocked phase in this module.
 
 ---
+
+### 2026-08-12 — Phase B implementation: workflow completions
+
+**Who/what:** Cowork session, continuing directly from Phase A's commit (`312eec8`).
+
+**What was checked:** Confirmed Freightbase's `ChassisUnit` had no FK to `ExBondFile` at all before this pass — Thosmamis's `ChassisNumber.exbond` FK is load-bearing for `create-exbond`/bulk chassis-status, so this had to be added first (`ChassisUnit.exbond`, nullable, `SET_NULL`) before anything else in this phase could work.
+
+**What was built:** `close`/`create-exbond`/`remove-chassis` actions on `InBondFileViewSet`; `update_chassis_status` (bulk release/exit) on `ExBondFileViewSet`. Guard sets match Thosmamis's `close_bond`/`create_exbond`/`remove_chassis`/`update_exbond_chassis_status` exactly, re-read directly rather than assumed from the flat file's summary.
+
+**Two deliberate structural adaptations, both documented in `rules.md` so neither reads as a shortcut:**
+1. `remove-chassis` soft-deletes the `ChassisUnit` row instead of unlinking an M2M relation — Freightbase's chassis-to-bond relationship is a required direct FK, not Thosmamis's M2M, so there's no "unlink, leave the chassis record intact" option available. Same guards, same user-facing effect, different mechanism forced by a real, already-existing shape difference (not something chosen in this pass).
+2. Bulk chassis release/exit was placed on `ExBondFileViewSet` as a detail action rather than reproducing Thosmamis's nested `files/{bond}/exbonds/{exbond}/update-chassis-status` URL — Freightbase already has `ExBondFileViewSet` as its own top-level resource, and nesting a nonstandard nested-with-two-PKs URL pattern would be the first of its kind in this program.
+
+**Verification:** Both structural choices were confirmed as *routing/mechanism* adaptations, not *guard-logic* changes, by comparing the actual eligibility filters (`status='active'`, `cleared`/`released`/`exited` combinations) line-by-line against Thosmamis's — every guard ported exactly, only the surrounding plumbing differs.
+
+**Tests:** `apps/bond/tests/test_bond_workflow.py`, 15 tests, all passed first run — no test-authoring bugs this time (unlike Phase A's cycle-math test, this phase's logic was more straightforward state-transition guards, easier to reason about correctly on the first pass).
+
+**Next steps:** Phase C (automation config, due-extensions/due-invoices dashboards, extension→letter generation deferred until Module 9 exists) is the last piece of this module.
+
+---

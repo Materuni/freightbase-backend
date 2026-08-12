@@ -1,6 +1,6 @@
 # Module 7: Bond — PRD
 
-**Status:** 🟡 Partial — Phase A (bond financial layer: invoicing + payment) done; Phases B (workflow completions), C (automation/dashboards) not started
+**Status:** 🟡 Partial — Phases A (bond financial layer: invoicing + payment) and B (workflow completions) done; Phase C (automation/dashboards) not started
 **Last verified against live code:** 2026-08-12, re-verification pass against `thosmamis_backend` (the correct reference repo). `apps/bond/models/{account,base,chassis,config,exbond,extension,inbond,invoice}.py`, `services/invoices.py`, `views/inbond_views.py`, `admin.py`, `urls.py`, `tasks.py` read in full. Freightbase's existing `apps/bond` state confirmed directly — matches the flat file's (`modules/07-bond.md`, left in place) own characterization exactly, no drift.
 
 ## 1. Why this module matters
@@ -42,7 +42,7 @@ Bonded-warehouse cargo tracking is a real customs-compliance workflow: cargo ent
 
 - [x] A bond file's billing cycle is computed correctly (matches Thosmamis's `current_cycle()` date math exactly) and generates one invoice per cycle, not duplicated.
 - [x] A payment recorded against an invoice updates `payment_status` correctly (not_paid → partially_paid → paid) based on cumulative payments vs. invoice amount.
-- [ ] (Phase B) `close`/`create-exbond`/`remove-chassis`/bulk chassis-status actions exist with the same guards Thosmamis enforces (no closing with unresolved chassis, no double-assigning a cleared chassis, etc.).
+- [x] (Phase B) `close`/`create-exbond`/`remove-chassis`/bulk chassis-status actions exist with the same guards Thosmamis enforces (no closing with unresolved chassis, no double-assigning a cleared chassis, etc.).
 - [ ] (Phase C) Automation config and due-dashboards exist; extension letter generation deferred until Module 9 has depth.
 
 ## 5. Dependencies

@@ -11,6 +11,10 @@ class ChassisUnit(StatusModel):
     from accruing further billing cycles (see BondInvoiceService)."""
 
     inbond_file = models.ForeignKey("bond.InBondFile", on_delete=models.CASCADE, related_name="chassis_units")
+    exbond = models.ForeignKey(
+        "bond.ExBondFile", null=True, blank=True, on_delete=models.SET_NULL, related_name="chassis_units",
+        help_text="Set by create-exbond when this chassis is assigned to an ex-bond release.",
+    )
     chassis_number = models.CharField(max_length=50)
     cleared = models.BooleanField(default=False, help_text="Assigned to an ex-bond -- set by the create-exbond action (Phase B).")
     released = models.BooleanField(default=False)

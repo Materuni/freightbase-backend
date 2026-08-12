@@ -21,6 +21,22 @@
 - **Generating an invoice before the transportation date:** also `is_invoice_due=False` — matches Thosmamis's explicit `if today < bond.bond_transportation_date` guard.
 - **A payment split across multiple `BondPaymentHistory` rows:** `payment_status` reflects the running total, not the most recent payment — recomputed from the full `Sum()` every time, not incrementally, avoiding drift if a payment is later corrected/deleted.
 
+## 1b. API surface (Phase B)
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/bond/in-bond-files/{id}/close/` | `IsTenantMember` | Rejects: already closed (400), any active chassis not yet exited (400) |
+| POST | `/api/v1/bond/in-bond-files/{id}/create-exbond/` | `IsTenantMember` | Body: `{"chassis_ids": [...], "pad_number", "exbond_tansad_number", "exbond_tansad_date", "released_date"}`. Rejects: closed bond (400), any chassis missing/not-on-bond/already-cleared/already-on-an-exbond (400) |
+| POST | `/api/v1/bond/in-bond-files/{id}/remove-chassis/` | `IsTenantMember` | Body: `{"chassis_ids": [...]}`. Rejects: closed bond (400), any chassis already cleared/released/exited/not-on-bond (400) |
+| POST | `/api/v1/bond/ex-bond-files/{id}/update-chassis-status/` | `IsTenantMember` | Body: `{"release_chassis_ids": [...], "exit_chassis_ids": [...]}`. Release applied first; a chassis may appear in both lists in one request. Rejects: closed bond (400), invalid release list (400), exit attempted before release without including it in the same request's release list (400) |
+
+## 2b. Business rules & validation (Phase B)
+
+- **`close` requires every *active* chassis to have exited** — a bond with zero chassis, or whose chassis are all soft-deleted, closes freely. Matches Thosmamis's `active_chassis.exists() and active_chassis.filter(exited=False).exists()` guard exactly.
+- **`create-exbond` eligibility is `status=active, cleared=False, exbond__isnull=True`** — a chassis can only be on one ex-bond at a time, and only before it's been cleared onto one.
+- **`remove-chassis` soft-deletes rather than unlinks** — see `rules.md`'s 2026-08-12 decision; Freightbase's `ChassisUnit.inbond_file` is a required direct FK, not Thosmamis's M2M, so there is no "unlink, chassis record survives elsewhere" option.
+- **Bulk release/exit validates the full exit list *before* applying any release**, but a release batch that partially fails after some releases already committed is not rolled back — this matches Thosmamis's own actual behavior (an early `return Response(...)` inside its `transaction.atomic()` block does not raise, so it does not roll back), ported faithfully rather than "fixed" into different behavior.
+
 ## 4. Reused patterns
 
 - Concurrency-safe sequential numbering: `select_for_update` + retry-on-`IntegrityError`, for `BondInvoice._next_invoice_number()` — same pattern as every other numbered document in this program.

@@ -16,14 +16,15 @@
 - [x] Tests: cycle-math correctness (including a real day-of-month clamping subtlety re-derived by hand, not assumed — see `memory.md`), due-state detection, idempotent generation (no duplicate for the same cycle), payment application updating payment_status correctly (not_paid → partially_paid → paid), overpayment rejection, chassis linkage, concurrency test for both invoice numbering and payment recording (two concurrent payments racing to overpay — exactly one succeeds), cross-tenant isolation — `apps/bond/tests/test_bond_invoice.py`, 20 tests
 
 ## Phase B — Workflow completions
-**Status:** Not started
-**Depends on:** Phase A (`ChassisUnit.cleared` field must exist before `create-exbond` can set it)
+**Status:** ✅ Done (2026-08-12)
+**Depends on:** Phase A (`ChassisUnit.cleared` field must exist before `create-exbond` can set it) — met
 
-- [ ] `close` action on `InBondFileViewSet` — blocks unless every chassis has exited
-- [ ] `create-exbond` action — assigns chassis to an ex-bond, sets `cleared=True`
-- [ ] `remove-chassis` action — unlink chassis not yet cleared/released/exited
-- [ ] Bulk chassis release/exit scoped to one ex-bond (`update-exbond-chassis-status`)
-- [ ] Tests: each guard (closed-bond rejections, already-cleared/released/exited rejections), bulk status transitions
+- [x] `ChassisUnit.exbond` FK (new — needed for `create-exbond`/bulk chassis-status; Thosmamis's `ChassisNumber.exbond` has a direct equivalent here)
+- [x] `close` action on `InBondFileViewSet` — blocks unless every chassis has exited
+- [x] `create-exbond` action — assigns chassis to an ex-bond, sets `cleared=True`
+- [x] `remove-chassis` action — soft-deletes chassis not yet cleared/released/exited (adapted for Freightbase's FK-based, not M2M, chassis relationship — see `rules.md`)
+- [x] Bulk chassis release/exit scoped to one ex-bond — placed as `ExBondFileViewSet.update_chassis_status` rather than nested under `InBondFileViewSet`'s URL (routing adaptation, not a behavior change — see `rules.md`)
+- [x] Tests: `apps/bond/tests/test_bond_workflow.py`, 15 tests — close (empty/exited/open-chassis/already-closed), create-exbond (success/closed-bond/already-cleared/wrong-bond), remove-chassis (success/rejects-cleared), bulk release-then-exit across two requests, release-and-exit-same-request, exit-without-release rejected, closed-bond rejection, cross-tenant isolation
 
 ## Phase C — Automation & dashboards
 **Status:** Not started
