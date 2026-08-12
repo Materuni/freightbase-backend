@@ -5,10 +5,14 @@ from apps.core.models import StatusModel
 
 class ChassisUnit(StatusModel):
     """A single chassis/unit moving under an in-bond file. Tracks its own
-    release (cleared from the bond yard) and exit (physically left) events."""
+    release (out of the bond yard) and exit (physically left) events, plus
+    whether it's been assigned to an ex-bond (`cleared`) -- a distinct,
+    earlier workflow step from release/exit, and the signal that stops it
+    from accruing further billing cycles (see BondInvoiceService)."""
 
     inbond_file = models.ForeignKey("bond.InBondFile", on_delete=models.CASCADE, related_name="chassis_units")
     chassis_number = models.CharField(max_length=50)
+    cleared = models.BooleanField(default=False, help_text="Assigned to an ex-bond -- set by the create-exbond action (Phase B).")
     released = models.BooleanField(default=False)
     released_at = models.DateTimeField(null=True, blank=True)
     exited = models.BooleanField(default=False)

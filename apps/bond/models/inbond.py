@@ -26,6 +26,10 @@ class InBondFile(StatusModel):
     bond_inforce_amount = models.DecimalField(max_digits=16, decimal_places=2, default=0)
     location = models.CharField(max_length=10, choices=LOCATION_CHOICES, default="mikwambe")
     close_status = models.CharField(max_length=10, choices=CLOSE_STATUS, default="pending")
+    agency_fee = models.DecimalField(
+        max_digits=16, decimal_places=2, default=0,
+        help_text="Recurring per-unit fee charged each billing cycle a chassis remains uncleared.",
+    )
 
     # Cached counts, recomputed whenever a chassis unit under this file changes
     # (see ChassisUnit.save) — avoids an aggregate query on every list view.
