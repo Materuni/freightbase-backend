@@ -51,6 +51,27 @@
 
 ---
 
+### 2026-08-11 — Phase C implementation: truck fuel ledger
+
+**Who/what:** Cowork session, continuing the auto-chain directly after Phase B's commit (`3d85d27`) — Phase C was the next unblocked, unstarted phase within this module per its own `phases.md`.
+
+**What was checked:** Read `thosmamis_backend`'s `apps/fuel_management/services/truck_fuel_service.py` (412 lines), `models/truck_fuel_{balance,transaction,reset_log}.py`, `views/truck_fuel_views.py`, `serializers/truck_fuel_serializers.py`, and the (superseded-by-live-code) `TRUCK_FUEL_TRACKING_PROPOSAL.md` in full. Confirmed the real integration point by grepping `fuel_order_service.py` for `TruckFuelService` — `issue_fuel()` calls `TruckFuelService.record_issuance()` directly when a fuel order has a truck assignment, not just a design intent from the proposal doc.
+
+**What was built:**
+- `TruckFuelBalance` (1:1 `fleet.Vehicle`), `TruckFuelTransaction`, `TruckFuelResetLog` — mirror Thosmamis's models field-for-field, with two fields deliberately not ported (`consumption_checkpoint`, `affects_balance` — both meaningless without Phase D's structured checkpoints; see `rules.md`).
+- `apps/fuel/services/truck_fuel_service.py` (`TruckFuelService`) — `record_issuance`/`record_consumption`/`record_adjustment`/`reset_fuel_counter`/`get_truck_balance`/`get_truck_statistics`/`get_truck_statement`, all wrapped in `transaction.atomic()` with `select_for_update()` on the balance row (Thosmamis's own service has the `@transaction.atomic` decorator but no row lock — a real concurrency gap, fixed here from the start, same class of fix already applied to every sequential-numbering allocator in this program).
+- `FuelOrder.issue()` extended to call `TruckFuelService.record_issuance()` when the order resolves to a vehicle (`order.vehicle` or `order.truck_assignment.vehicle`); office/clearance orders with neither create no truck transaction, matching Thosmamis's own conditional wiring.
+- `TruckFuelBalanceViewSet` (recalculate/record-consumption/adjust/reset/statistics/statement actions) and read-only `TruckFuelTransactionViewSet`. Consumption recording left open to any tenant member (matches Thosmamis); adjustment/reset gated behind `can_manage_fuel_orders`, a deliberate tightening matching this module's established pattern (Phase B's deposit-cash/repay-credit).
+- Migration `0005_truckfuelbalance_truckfuelresetlog_and_more.py` — generated and applied cleanly, no interactive prompts (brand-new models, no existing-row concerns).
+
+**What was found:** Thosmamis's `TruckFuelService`'s methods are individually `@transaction.atomic` but never lock the `TruckFuelBalance` row before reading `current_liters` — under concurrent writers (e.g. two consumption records racing), both could read the same stale balance and both pass the insufficient-balance check. Not exploited by any test in Thosmamis's own suite (none tests concurrency here). Fixed in Freightbase by `select_for_update()`-locking the balance row at the top of every mutating service method, consistent with every other shared-balance mutation in this program.
+
+**Tests:** `apps/fuel/tests/test_truck_fuel.py`, 14 tests (issuance wiring with/without a resolvable vehicle, consumption draw-down + insufficient-balance rejection, adjustment positive/negative-result-rejected/role-gated, reset baseline + audit log + role-gated, recalculate, statistics, statement running-balance, transaction list filter, cross-tenant isolation) — all passed first run.
+
+**Next steps:** Phase D (structured checkpoints, settlement ledger tire-medium, price snapshots, office assets) is the remaining piece of this module; its checkpoint work must be coordinated with Module 4's already-documented coupling point (`04-fleet-transportation/architecture.md` §4), and needs two migrations against `TruckFuelTransaction` (`consumption_checkpoint`, `affects_balance`) plus porting `sync_consumption_checkpoint()`/`record_trip_balance_attribution()` — see `rules.md`.
+
+---
+
 ### 2026-08-11 — A process note: test-DB lock exhaustion from session-long `--reuse-db` accumulation
 
 The full-suite run immediately after Phase A's implementation failed with `psycopg2.errors.OutOfMemory: out of shared memory, HINT: max_locks_per_transaction`, cascading into 6 unrelated concurrency tests' teardown (cash, clearance, finance x2, this module) — not a code defect. Root cause: this session ran hundreds of tests across many hours using `--reuse-db`, and every test that calls `make_tenant()` creates a brand-new Postgres schema that's never cleaned up under `--reuse-db` — the test database had accumulated an enormous number of tenant schemas by this point, enough to exhaust Postgres's lock table on a `TRUNCATE ... CASCADE` teardown. Confirmed environmental, not a regression: an isolated rerun of the 6 flagged tests showed their actual assertions all passed ("6 passed, ... 6 errors" — the errors were teardown-only), and a full run with `--create-db` (fresh test database) passed clean at 350/350. Fix: `pytest --create-db` when this recurs, same remedy already documented once earlier this session for a similar anomaly (Module 4 Phase B's `memory.md`).

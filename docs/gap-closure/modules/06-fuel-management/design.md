@@ -60,6 +60,21 @@ Invalid transitions:
 
 `FuelOrder.issue()` (Phase A endpoint) now also enforces, inside the same transaction: `payment_type='credit'` → provider must have `allows_credit=True` and `cached_amount_owed + actual_cost` must not exceed `credit_limit` (if set); `payment_type='deposit'` → `cached_cash_balance` must cover `actual_cost`. Either failure raises before the order's own state changes (order stays `approved`, 400 returned).
 
+## 1c. API surface (Phase C — truck fuel ledger)
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/fuel/truck-fuel-balances/` | `IsTenantMember` | List/filter (`?vehicle=<id>`) |
+| POST | `/api/v1/fuel/truck-fuel-balances/{id}/record-consumption/` | `IsTenantMember` | Body: `{"liters": "...", "truck_assignment": "<id, optional>", "odometer_reading": "...", "consumption_location": "...", "notes": "..."}`. Rejects: liters ≤ 0 (400), insufficient balance (400) |
+| POST | `/api/v1/fuel/truck-fuel-balances/{id}/adjust/` | `can_manage_fuel_orders` | Body: `{"liters": "... (signed)", "notes": "required", ...}`. Rejects: zero liters (400), notes missing (400), result negative (400) |
+| POST | `/api/v1/fuel/truck-fuel-balances/{id}/reset/` | `can_manage_fuel_orders` | Body: `{"opening_liters": "...", "notes": "..."}`. Logs a `TruckFuelResetLog` row, sets the new baseline |
+| POST | `/api/v1/fuel/truck-fuel-balances/{id}/recalculate/` | `IsTenantMember` | Rebuilds `current_liters` from the ledger — a data-integrity tool, not privileged |
+| GET | `/api/v1/fuel/truck-fuel-balances/{id}/statistics/` | `IsTenantMember` | Totals issued/consumed/adjusted, net fuel, transaction count |
+| GET | `/api/v1/fuel/truck-fuel-balances/{id}/statement/?date_from=&date_to=` | `IsTenantMember` | Bank-statement style running balance |
+| GET | `/api/v1/fuel/truck-fuel-transactions/` | `IsTenantMember` | Read-only ledger, `filterset_fields=["vehicle","transaction_type","truck_assignment","fuel_order"]` |
+
+Consumption recording is open to any tenant member (matches Thosmamis's own `IsAuthenticated`-only gate — drivers/dispatchers realistically report consumption); adjustment and reset are gated behind `can_manage_fuel_orders` (Owner/Admin/HOD/Finance) as a deliberate tightening, matching this module's established pattern of narrowing Thosmamis's permissive endpoints to a real role gate.
+
 ## 6. Reused patterns
 
 - Multi-level approval: `apps.cash.CashSystemConfiguration` + `can_approve_at_level`/`is_eligible_approver` (`apps.cash.permissions`), imported directly — do not build a parallel `FuelSystemConfiguration`.

@@ -170,7 +170,10 @@ class FuelOrder(StatusModel):
         tire/hybrid/branch-auto-fund-bridge logic deliberately not ported
         (see rules.md). Cash/credit accrual is wrapped in the same
         transaction as the order's own state change, so a rejected
-        provider-balance check leaves the order untouched."""
+        provider-balance check leaves the order untouched. Also records a
+        TruckFuelTransaction (Phase C) against whichever vehicle this order
+        resolves to, if any -- matches Thosmamis's `issue_fuel()` calling
+        `TruckFuelService.record_issuance()`."""
         from apps.fuel.models.settlement_ledger import SettlementLedgerEntry
 
         if self.order_status != "approved":
@@ -225,6 +228,16 @@ class FuelOrder(StatusModel):
             if notes:
                 self.notes = notes
             self.save()
+
+            vehicle = self.vehicle or (self.truck_assignment.vehicle if self.truck_assignment_id else None)
+            if vehicle is not None:
+                from apps.fuel.services.truck_fuel_service import TruckFuelService
+
+                TruckFuelService.record_issuance(
+                    vehicle=vehicle, liters=final_liters, fuel_order=self,
+                    truck_assignment=self.truck_assignment, reference_code=self.order_number,
+                    user=issued_by,
+                )
 
         return self
 

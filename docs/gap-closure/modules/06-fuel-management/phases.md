@@ -28,11 +28,15 @@
 - [x] Tests: deposit/repay each with and without a source branch, credit-limit enforcement on order issuance, credit-disallowed rejection, insufficient-cash rejection leaving the order untouched, cross-tenant isolation — `apps/fuel/tests/test_provider_ledger.py`, 14 tests. Phase A's `issue()` tests updated to fund the provider first, since balance enforcement is now real (see `memory.md`).
 
 ## Phase C — Truck fuel ledger
-**Status:** Not started
-**Depends on:** Phase A (an issued `FuelOrder` is presumably what drives a truck fuel transaction, though the exact link needs re-confirming against Thosmamis's `truck_fuel_service.py` when this phase starts)
+**Status:** ✅ Done (2026-08-11)
+**Depends on:** Phase A — met (an issued `FuelOrder` drives a truck fuel transaction, confirmed by reading `truck_fuel_service.py`/`fuel_order_service.py`'s `record_issuance()` call directly)
 
-- [ ] `TruckFuelBalance` (1:1 `fleet.Vehicle`), `TruckFuelTransaction`, `TruckFuelResetLog`
-- [ ] Balance recalculation logic, statistics/statement views
+- [x] `TruckFuelBalance` (1:1 `fleet.Vehicle`), `TruckFuelTransaction`, `TruckFuelResetLog` — mirrors Thosmamis's models field-for-field, minus `consumption_checkpoint`/`affects_balance` (deliberately deferred to Phase D alongside structured checkpoints — see rules.md)
+- [x] `TruckFuelService` (`apps/fuel/services/truck_fuel_service.py`): `record_issuance`/`record_consumption`/`record_adjustment`/`reset_fuel_counter`/`get_truck_balance`/`get_truck_statistics`/`get_truck_statement`
+- [x] `FuelOrder.issue()` extended to call `TruckFuelService.record_issuance()` when the order resolves to a vehicle (`order.vehicle` or `order.truck_assignment.vehicle`) — matches Thosmamis's `issue_fuel()` wiring
+- [x] `TruckFuelBalanceViewSet`/`TruckFuelTransactionViewSet`: recalculate, record-consumption, adjust, reset, statistics, statement actions
+- [x] Balance recalculation logic, statistics/statement views
+- [x] Tests: issuance wiring (with/without a resolvable vehicle), consumption draw-down + insufficient-balance rejection, adjustment (positive/negative-result-rejected/role-gated), reset (baseline + audit log + role-gated), recalculate, statistics, statement running-balance, transaction list filter, cross-tenant isolation — `apps/fuel/tests/test_truck_fuel.py`, 14 tests
 
 ## Phase D — Checkpoints, settlement ledger, price snapshots, office assets
 **Status:** Not started

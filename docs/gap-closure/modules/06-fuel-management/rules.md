@@ -31,6 +31,12 @@ Thosmamis's `FuelOrderApproval._update_main_fuel_order()` only handles `APPROVED
 
 Same class of bug already found and fixed for `Invoice.generate_invoice_number()` (Module 5) and originally avoided from the start for `ClearanceFile`/`CashRequest`: Thosmamis's `FuelOrder.generate_order_number()` has no locking at all. Built with the established `select_for_update`-then-allocate pattern from the start here, not retrofitted after a bug report.
 
+## Decision (2026-08-11): Phase C ports Thosmamis's truck fuel ledger minus checkpoint sync
+
+Read `apps/fuel_management/services/truck_fuel_service.py`, `models/truck_fuel_{balance,transaction,reset_log}.py`, `views/truck_fuel_views.py`, and `TRUCK_FUEL_TRACKING_PROPOSAL.md` in full. Thosmamis's `TruckFuelTransaction` has two fields not ported this phase: `consumption_checkpoint` (a FK to `FuelConsumptionCheckpoint`, which doesn't exist in Freightbase yet — that's Phase D's structured-checkpoint work) and `affects_balance` (a boolean that lets a checkpoint-driven "trip attribution" row skip changing the physical balance — meaningless without checkpoints to produce such rows). Adding either field now would be complexity with nothing using it. When Phase D builds `FuelConsumptionCheckpoint`, add both fields via a normal migration and port `TruckFuelService.sync_consumption_checkpoint()`/`record_trip_balance_attribution()` at that point — not before.
+
+One related policy carried over deliberately: `TruckFuelBalance.current_liters` has no `MinValueValidator`, matching Thosmamis exactly. Manual consumption/adjustment are rejected by `TruckFuelService` before they'd go negative (ported from Thosmamis's own checks), but the field itself stays open so Phase D's checkpoint-driven consumption — which can exceed recorded issuances (fuel bought outside the system) — can be reconciled instead of silently clamped.
+
 ## Tenant-configuration decisions already made for this module
 
 - Currency set is TZS/USD/ZMW, the same fixed set used everywhere else in this program.

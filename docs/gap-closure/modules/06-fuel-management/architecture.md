@@ -77,8 +77,47 @@ Mirrors `apps.cash.models.request_approval.RequestApproval` field-for-field, sub
 - **Final destination:** `fuel_fuelorder`, `fuel_fuelprovider`, `fuel_settlementledgerentry` tables, tenant schema
 - **Tenant isolation check:** tenant-scoped by schema; confirmed by test
 
+## 2c. Data model (Phase C — truck fuel ledger)
+
+### `TruckFuelBalance` (new)
+| Field | Type | Notes |
+|---|---|---|
+| `vehicle` | OneToOne → `fleet.Vehicle`, `CASCADE` | one balance per vehicle |
+| `current_liters` | Decimal, default 0, **no `MinValueValidator`** | may go negative once Phase D's checkpoint sync lands — see `rules.md` |
+| `reset_opening_liters` / `reset_at` / `reset_by` / `reset_notes` | — | baseline metadata from the most recent counter reset |
+| `last_transaction_date` | DateTime, nullable | |
+
+### `TruckFuelTransaction` (new)
+| Field | Type | Notes |
+|---|---|---|
+| `vehicle` | FK → `fleet.Vehicle`, `CASCADE` | |
+| `transaction_type` | choice: issuance/consumption/adjustment | lowercase, matching this program's convention (Thosmamis uses uppercase) |
+| `liters` | Decimal, `MinValueValidator(0.01)` | |
+| `fuel_order` | FK → `fuel.FuelOrder`, nullable, `SET_NULL` | set when created via `FuelOrder.issue()` |
+| `truck_assignment` | FK → `transportation.TruckAssignment`, nullable, `SET_NULL` | |
+| `balance_before` / `balance_after` | Decimal, nullable | computed in `save()`, matches Thosmamis |
+| **not ported:** `consumption_checkpoint`, `affects_balance` | — | deferred to Phase D, see `rules.md` |
+
+### `TruckFuelResetLog` (new)
+Immutable audit row per reset: `vehicle`, `opening_liters`, `previous_balance`, `reset_at`, `notes`, `created_by`. Matches Thosmamis exactly.
+
+## 3c. Data-flow maps (Phase C)
+
+### FuelOrder.issue() → TruckFuelService.record_issuance()
+- **Source:** `FuelOrder.issue()` (Phase A/B endpoint, extended again)
+- **Used by:** nothing downstream yet
+- **Altered by:** `TruckFuelService.record_issuance()`, called only when the order resolves to a vehicle (`order.vehicle` or `order.truck_assignment.vehicle`) — an office/clearance order with neither creates no truck transaction, matching Thosmamis's own conditional wiring
+- **Final destination:** `fuel_truckfueltransaction`, `fuel_truckfuelbalance` tables, tenant schema
+- **Tenant isolation check:** tenant-scoped by schema; confirmed by `test_truck_fuel_isolated_across_tenants`
+
+### TruckFuelBalanceViewSet actions (record-consumption/adjust/reset/recalculate)
+- **Source:** `POST /api/v1/fuel/truck-fuel-balances/{id}/{action}/`
+- **Used by:** `TruckFuelBalance.recalculate_balance()`/`TruckFuelService.*` — all balance-affecting operations route through `TruckFuelService`, never a direct field write, matching this program's established ledger-mutation-through-a-choke-point pattern
+- **Final destination:** `fuel_truckfueltransaction`, `fuel_truckfuelbalance`, `fuel_truckfuelresetlog` tables, tenant schema
+- **Tenant isolation check:** tenant-scoped by schema; confirmed by test
+
 ## 4. Coupling points for later phases — documented, not built
 
 **Phase D / Module 13 (Inventory) tire-barter:** deferred per `rules.md`'s 2026-08-11 decision — `allocate-from-inventory`/`consume`, `cached_tire_*` fields, `settlement_medium` all wait on Module 13 existing and a confirmation of whether tire-barter should be general/tenant-configurable or stays Kezmak-specific. `medium` on `SettlementLedgerEntry` already has a `tire` choice reserved for this.
 
-**Phase D (structured checkpoints):** shared with Module 4's fuel-checkpoint coupling point, already documented in `docs/gap-closure/modules/04-fleet-transportation/architecture.md` §4 (`trip_lifecycle.py`'s `start_trip()`/`complete_trip()` insertion points). Re-read that section before building — don't rediscover the insertion points independently.
+**Phase D (structured checkpoints):** shared with Module 4's fuel-checkpoint coupling point, already documented in `docs/gap-closure/modules/04-fleet-transportation/architecture.md` §4 (`trip_lifecycle.py`'s `start_trip()`/`complete_trip()` insertion points). Re-read that section before building — don't rediscover the insertion points independently. Also needs two migrations against Phase C's `TruckFuelTransaction`: add `consumption_checkpoint` (FK to the new `FuelConsumptionCheckpoint`) and `affects_balance` (boolean), then port `TruckFuelService.sync_consumption_checkpoint()`/`record_trip_balance_attribution()` — see `rules.md`'s 2026-08-11 Phase C decision entry.
