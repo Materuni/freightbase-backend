@@ -54,8 +54,11 @@
 - [x] `TruckAssignment.compute_from_orders_liters()`/`compute_from_balance_liters()`/`compute_carryover_liters_to_attribute()`/`attribute_balance_to_trip()`/`get_trip_fuel_liters_summary()` — the last trimmed vs Thosmamis (core reconciliation-gap number ported; the 5-cause diagnostic breakdown deliberately not, see rules.md)
 - [x] Tests: `apps/fuel/tests/test_fuel_checkpoints_core.py`, 14 tests (ratio computation, ratio override, snapshot-freeze-not-recomputed, checkpoint↔ledger sync on create and on odometer update, attribution not touching physical balance, mismatched-vehicle rejection, orders-liters aggregation, carryover + idempotent attribution, trip fuel summary with and without a reconciliation gap, plan ordering, cross-tenant isolation). Also found and documented a real invariant in `recalculate_balance()` — see rules.md.
 
-**Checkpoint half, chunk 2 of 3 — trip-lifecycle hooks:**
-- [ ] Carry-over attribution on `start_trip()`, fuel-completion gate (`force_complete`/`override_reason`) on `complete_trip()` — insertion points already marked in `apps/transportation/services/trip_lifecycle.py`. **Not started.**
+**Checkpoint half, chunk 2 of 3 (2026-08-12) — trip-lifecycle hooks, done:**
+- [x] `start_trip()`: attributes each assignment's carried-over truck balance to the trip (ledger-only, ignores if no `user` passed for backward compatibility with existing callers)
+- [x] `complete_trip()`: fuel-completion gate — blocks on open checkpoints (`to_odometer_reading` unset) or fuel-attributed-with-zero-consumption, unless `force_complete=True` with a required `override_reason` (appended to the new `Trip.special_instructions` field)
+- [x] `TripViewSet.complete` action passes `force_complete`/`override_reason`/`user` through; `TripSerializer` exposes `special_instructions` (read-only)
+- [x] Tests: `apps/transportation/tests/test_trip_fuel_hooks.py`, 11 tests (carryover attribution with/without a user, zero-balance no-op, open-checkpoint block, fuel-without-consumption block, clean completion with no fuel activity, clean completion when consumption matches, force_complete without/with reason, wrong-status guard still enforced, cross-tenant isolation)
 
 **Checkpoint half, chunk 3 of 3 — views/serializers/endpoints:**
 - [ ] Checkpoint CRUD, bulk-create-per-trip, trip fuel summary endpoint, manual attribute-balance action. **Not started.**

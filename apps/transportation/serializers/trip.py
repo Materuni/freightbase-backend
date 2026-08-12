@@ -12,8 +12,8 @@ class TripSerializer(serializers.ModelSerializer):
         fields = ["id", "reference", "client", "client_name", "vehicle", "vehicle_name", "driver", "driver_name",
                   "origin", "destination", "direction", "departure_date", "expected_return_date",
                   "actual_return_date", "trip_status", "quotation_amount", "currency", "cancellation_reason",
-                  "status", "created_at", "updated_at"]
-        read_only_fields = ["id", "trip_status", "cancellation_reason", "status", "created_at", "updated_at"]
+                  "special_instructions", "status", "created_at", "updated_at"]
+        read_only_fields = ["id", "trip_status", "cancellation_reason", "special_instructions", "status", "created_at", "updated_at"]
 
 
 class TruckAssignmentSerializer(serializers.ModelSerializer):

@@ -10,8 +10,8 @@ real latent gap was found in Thosmamis's own guard logic during
 re-verification, not carried over).
 
 Fuel checkpoint integration (carryover attribution on start, the fuel
-completion gate on complete) is a documented but unbuilt coupling point with
-Module 6 -- see architecture.md §4. The insertion points are marked below.
+completion gate on complete) is now built -- Module 6 Phase D's checkpoint
+half, chunk 2 of 3. See docs/gap-closure/modules/06-fuel-management/rules.md.
 """
 from django.utils import timezone
 
@@ -90,9 +90,14 @@ def start_trip(trip, user=None):
     trip.trip_status = "in_transit"
     trip.save(update_fields=["trip_status", "updated_at"])
 
-    # Coupling point with Module 6: Thosmamis attributes each assignment's
-    # carried-over fuel balance to the trip here (ledger-only). Not built --
-    # see architecture.md §4.
+    # Fuel checkpoint integration: attribute each assignment's carried-over
+    # truck fuel balance to this trip (ledger-only, does not move the
+    # physical tank balance). Matches Thosmamis's TripStartView calling
+    # assignment.attribute_balance_to_trip() for every assignment right
+    # after this status change.
+    if user is not None:
+        for assignment in trip.truck_assignments.all():
+            assignment.attribute_balance_to_trip(user)
 
     _transition_assignments(
         trip, from_statuses=("assigned",),
@@ -131,14 +136,45 @@ def mark_returning(trip):
     return trip
 
 
-def complete_trip(trip):
+def complete_trip(trip, *, user=None, force_complete=False, override_reason=""):
     if trip.trip_status not in ("delivered", "returning"):
         raise ValueError(f"Cannot complete trip from status '{trip.trip_status}'.")
 
-    # Coupling point with Module 6: Thosmamis blocks completion here unless
-    # every fuel checkpoint on the trip is closed out and every truck with
-    # attributed fuel has consumption recorded (force_complete override with
-    # a required reason). Not built -- see architecture.md §4.
+    # Fuel completion gate: blocks completion unless every fuel checkpoint
+    # on the trip is closed out (to_odometer_reading filled in) and every
+    # truck with fuel attributed to this trip has some consumption
+    # recorded -- unless force_complete=True with a required override_reason,
+    # which gets appended to trip.special_instructions. Matches Thosmamis's
+    # TripCompleteView gate.
+    from apps.fuel.models import FuelConsumptionCheckpoint
+
+    blockers = []
+    open_count = FuelConsumptionCheckpoint.objects.filter(
+        truck_assignment__trip=trip, to_odometer_reading__isnull=True,
+    ).count()
+    if open_count:
+        blockers.append(f"{open_count} fuel checkpoint(s) are missing the to-odometer reading.")
+
+    for assignment in trip.truck_assignments.exclude(assignment_status="cancelled"):
+        summary = assignment.get_trip_fuel_liters_summary()
+        if summary["total_issued_liters"] > 0 and summary["consumed_liters"] == 0:
+            blockers.append(
+                f"{assignment.vehicle.plate_number} has {summary['total_issued_liters']}L attributed to this trip "
+                f"but no consumption recorded."
+            )
+
+    if blockers and not force_complete:
+        raise ValueError(
+            "Trip cannot be completed until fuel records are finished: " + " ".join(blockers)
+            + " Resend with force_complete=true and an override_reason to override."
+        )
+    if blockers and force_complete:
+        if not override_reason:
+            raise ValueError("override_reason is required when using force_complete.")
+        by = user.get_full_name() if user and hasattr(user, "get_full_name") and user.get_full_name() else (getattr(user, "username", "unknown") if user else "unknown")
+        note = f"FUEL GATE OVERRIDE by {by}: {override_reason}"
+        trip.special_instructions = f"{trip.special_instructions}\n\n{note}".strip() if trip.special_instructions else note
+        trip.save(update_fields=["special_instructions", "updated_at"])
 
     trip.trip_status = "completed"
     trip.save(update_fields=["trip_status", "updated_at"])

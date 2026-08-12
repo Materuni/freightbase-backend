@@ -50,7 +50,11 @@ class TripViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
-        return self._run_transition(trip_lifecycle.complete_trip)
+        return self._run_transition(
+            trip_lifecycle.complete_trip, user=request.user,
+            force_complete=bool(request.data.get("force_complete")),
+            override_reason=request.data.get("override_reason", ""),
+        )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):

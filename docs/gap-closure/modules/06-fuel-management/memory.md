@@ -23,6 +23,22 @@
 
 ---
 
+### 2026-08-12 — Deferred checkpoint half, chunk 2 of 3: trip-lifecycle hooks
+
+**Who/what:** Cowork session, continuing directly from chunk 1's commit (`06a04d0`).
+
+**What was built:** `Trip.special_instructions` field (new, matches where Thosmamis records a fuel-gate override note). `trip_lifecycle.start_trip()` now attributes each assignment's carried-over truck balance to the trip when a `user` is passed (backward-compatible — existing callers that pass no `user`, e.g. several of Module 4's own tests, simply skip attribution rather than erroring). `trip_lifecycle.complete_trip()` now runs the fuel-completion gate: blocks on any open checkpoint (`to_odometer_reading` unset) or any assignment with fuel attributed but zero consumption recorded, unless `force_complete=True` with a required `override_reason` appended to `special_instructions`. `TripViewSet.complete` passes `force_complete`/`override_reason`/`user` through from the request.
+
+**Design choice:** Thosmamis's `TripCompleteView` returns a structured JSON `blockers` array (each with a `code` and `message`). Freightbase's `trip_lifecycle` functions raise `ValueError` with a plain string message (the established pattern for every other guard in this file, and in `CashRequest`/`FuelOrder` etc. throughout this program) — kept consistent with that convention rather than introducing a one-off structured-error shape for just this gate.
+
+**Verification:** Confirmed backward compatibility explicitly — grepped every existing `start_trip()`/`complete_trip()` call site in `apps/transportation/tests/test_trip_lifecycle.py` (Module 4's own tests) before assuming the signature change was safe; all call with no `user`/no fuel kwargs and keep passing since there's no fuel activity to gate on in those scenarios.
+
+**Tests:** `apps/transportation/tests/test_trip_fuel_hooks.py`, 11 tests, all passed first run. Full `apps/fuel` + `apps/transportation` suite re-run to confirm zero regressions from the `Trip`/`trip_lifecycle` changes.
+
+**Next steps:** Chunk 3 — checkpoint CRUD (cities, route segments, consumption records with the chaining/select_for_update lock Thosmamis uses), bulk-create-per-trip, trip fuel summary endpoint, manual attribute-balance action.
+
+---
+
 ### 2026-08-11 — Phase B unblocked: the "genuine blocker" was under-researched, not actually unresolvable
 
 **Who/what:** Cowork session, prompted by the user asking what the pending business decision actually was before deciding it.

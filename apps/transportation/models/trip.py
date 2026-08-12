@@ -23,6 +23,9 @@ class Trip(StatusModel):
     quotation_amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     currency = models.CharField(max_length=3, choices=CURRENCY, default="TZS")
     cancellation_reason = models.TextField(blank=True)
+    special_instructions = models.TextField(
+        blank=True, help_text="Free-text notes, including fuel-completion-gate override reasons (see trip_lifecycle.py).",
+    )
 
     def __str__(self):
         return f"{self.reference} ({self.origin} → {self.destination})"
