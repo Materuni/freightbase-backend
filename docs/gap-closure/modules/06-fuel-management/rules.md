@@ -45,6 +45,10 @@ This is a real, separately-evolved subsystem: Thosmamis has ~19 migrations again
 
 **Whoever picks up the checkpoint half:** re-read this section's source files fresh (don't trust this summary alone), re-confirm `apps/transportation/services/trip_lifecycle.py`'s marked insertion points are still accurate (Module 4's own `architecture.md` §4 already warns not to skip this), and scope `FuelOrderTruckAllocation` before assuming `compute_from_orders_liters()` can port directly — it depends on a model that doesn't exist in Freightbase yet.
 
+## Invariant: `TruckFuelBalance.recalculate_balance()` only knows `reset_opening_liters` + the ledger, never an out-of-band `current_liters`
+
+Found while writing checkpoint tests (2026-08-12): `recalculate_balance()` (called by `TruckFuelService.sync_consumption_checkpoint()`'s update path, and directly via the `recalculate` action) always rebuilds `current_liters` from `reset_opening_liters` (default 0) plus every affects_balance-True transaction since `reset_at`. If a test (or any code) sets `TruckFuelBalance.current_liters` directly without going through `TruckFuelService.reset_fuel_counter()`, that value is invisible to any future recalculation and gets silently discarded the next time one runs. This matches Thosmamis's own `TruckFuelBalance.recalculate_balance()` exactly — not a Freightbase-introduced gap — but it's a real invariant, not obvious from the model alone: **a starting balance only "counts" for recalculation if it was set via `reset_fuel_counter()`.** Tests seeding a non-zero starting balance that will later go through any recalculation path (an updated/re-synced checkpoint, an explicit `recalculate` call) must seed it that way, not via a direct `TruckFuelBalance.objects.create(current_liters=...)`.
+
 ## Tenant-configuration decisions already made for this module
 
 - Currency set is TZS/USD/ZMW, the same fixed set used everywhere else in this program.

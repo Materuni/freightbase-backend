@@ -11,11 +11,7 @@ from apps.fuel.models.truck_fuel_transaction import TruckFuelTransaction
 
 class TruckFuelService:
     """Truck-level fuel balance operations. Matches Thosmamis's
-    `TruckFuelService` (`apps/fuel_management/services/truck_fuel_service.py`)
-    for the issuance/consumption/adjustment/reset/statistics paths;
-    `record_trip_balance_attribution`/checkpoint sync deliberately not
-    ported -- both are specific to the structured-checkpoint feature
-    deferred to Module 6 Phase D (see rules.md)."""
+    `TruckFuelService` (`apps/fuel_management/services/truck_fuel_service.py`)."""
 
     @staticmethod
     @transaction.atomic
@@ -103,6 +99,67 @@ class TruckFuelService:
             "last_transaction_date", "updated_at",
         ])
         return balance
+
+    @staticmethod
+    @transaction.atomic
+    def record_trip_balance_attribution(*, vehicle, liters, truck_assignment, user, notes=""):
+        """Attribute fuel already on the truck to a trip without changing
+        the physical balance -- an ISSUANCE row with `fuel_order=None` and
+        `affects_balance=False`. Matches Thosmamis's
+        `record_trip_balance_attribution()`."""
+        if liters <= 0:
+            raise ValueError("Attribution liters must be greater than zero.")
+        if truck_assignment.vehicle_id != vehicle.id:
+            raise ValueError("Truck assignment must belong to the selected vehicle.")
+
+        balance, _ = TruckFuelBalance.objects.select_for_update().get_or_create(vehicle=vehicle)
+        default_notes = notes or f"Trip balance attribution for {truck_assignment.trip.reference}"
+
+        return TruckFuelTransaction.objects.create(
+            vehicle=vehicle, transaction_type="issuance", liters=liters,
+            transaction_date=timezone.now(), fuel_order=None, truck_assignment=truck_assignment,
+            affects_balance=False,
+            reference_code=f"ATTR-{truck_assignment.trip.reference}-{timezone.now().strftime('%Y%m%d%H%M%S')}",
+            notes=default_notes, created_by=user,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def sync_consumption_checkpoint(checkpoint):
+        """Create or update the CONSUMPTION `TruckFuelTransaction` mirroring
+        one `FuelConsumptionCheckpoint`, so truck balance and statistics
+        include checkpoint-recorded consumption. Called directly from
+        `FuelConsumptionCheckpoint.save()` rather than wired through a
+        Django signal (Thosmamis uses a `post_save` signal for the same
+        effect) -- one fewer moving part for the same behavior."""
+        from apps.fuel.models.fuel_consumption_checkpoint import FuelConsumptionCheckpoint
+
+        if not isinstance(checkpoint, FuelConsumptionCheckpoint):
+            return None
+        if not checkpoint.truck_assignment_id or not checkpoint.truck_assignment.vehicle_id:
+            return None
+
+        vehicle = checkpoint.truck_assignment.vehicle
+        liters = checkpoint.fuel_consumed_liters or Decimal("0.00")
+        TruckFuelBalance.objects.select_for_update().get_or_create(vehicle=vehicle)
+
+        existing = TruckFuelTransaction.objects.filter(consumption_checkpoint=checkpoint).first()
+        if existing:
+            existing.liters = liters
+            existing.transaction_date = checkpoint.checkpoint_date or existing.transaction_date
+            existing.save(update_fields=["liters", "transaction_date"])
+            TruckFuelBalance.objects.get(vehicle=vehicle).recalculate_balance()
+            return existing
+        if liters <= 0:
+            return None
+
+        return TruckFuelTransaction.objects.create(
+            vehicle=vehicle, transaction_type="consumption", liters=liters,
+            transaction_date=checkpoint.checkpoint_date or timezone.now(),
+            truck_assignment=checkpoint.truck_assignment, consumption_checkpoint=checkpoint,
+            reference_code=f"CP-{str(checkpoint.id)[:8]}-{timezone.now().strftime('%Y%m%d%H%M%S')}",
+            notes=f"Checkpoint: {checkpoint.fuel_checkpoint}" if checkpoint.fuel_checkpoint_id else "Trip checkpoint",
+        )
 
     @staticmethod
     def get_truck_balance(vehicle) -> TruckFuelBalance:

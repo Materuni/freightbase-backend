@@ -9,9 +9,9 @@ class TruckFuelBalance(StatusModel):
     """Persistent, cached fuel balance for one vehicle, carried across trips.
     Matches Thosmamis's `TruckFuelBalance` (`apps/fuel_management/models/truck_fuel_balance.py`):
     no MinValueValidator on current_liters -- a manual consumption/adjustment
-    is rejected by TruckFuelService before it would go negative, but a
-    future checkpoint-driven consumption phase (Module 6 Phase D) is allowed
-    to push it below zero, surfaced for reconciliation rather than clamped."""
+    is rejected by TruckFuelService before it would go negative, but
+    checkpoint-driven consumption (Phase D) is allowed to push it below
+    zero, surfaced for reconciliation rather than clamped."""
 
     vehicle = models.OneToOneField("fleet.Vehicle", on_delete=models.CASCADE, related_name="fuel_balance")
 
@@ -46,6 +46,8 @@ class TruckFuelBalance(StatusModel):
 
         last_date = None
         for txn in transactions.order_by("transaction_date", "created_at"):
+            if not txn.affects_balance:
+                continue
             if txn.transaction_type == "issuance":
                 balance += txn.liters
             elif txn.transaction_type == "consumption":

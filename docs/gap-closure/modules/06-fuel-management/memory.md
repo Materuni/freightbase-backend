@@ -2,6 +2,27 @@
 
 ---
 
+### 2026-08-12 — Deferred checkpoint half, chunk 1 of 3: models + ledger sync
+
+**Who/what:** Cowork session, continuing from the 2026-08-12 Phase D scope-split decision. User asked to continue the deferred checkpoint work "in chunks" given the earlier time constraint, so this pass is scoped to the model/service layer only — no trip-lifecycle hooks or views/endpoints yet (those are chunks 2 and 3).
+
+**What was checked:** Read Thosmamis's `models/fuel_checkpoint.py` in full, `TruckFuelService.sync_consumption_checkpoint()`/`record_trip_balance_attribution()`, `TruckAssignment.compute_from_orders_liters()`/`compute_from_balance_liters()`/`compute_carryover_liters_to_attribute()`/`attribute_balance_to_trip()`/`get_trip_fuel_liters_summary()` in `apps/transportation/models/trip.py`, `FuelOrderTruckAllocation`'s definition and every place it's referenced, and `apps/migration_tools/docs/FUEL_CONSUMPTION_AND_CHECKPOINTS_REVIEW.md` (a Thosmamis-internal migration-gap doc that independently confirmed the new-vs-legacy design split, useful cross-check).
+
+**What was found / decided:**
+- `FuelOrderTruckAllocation` is only needed for splitting one fuel order across multiple trucks on a multi-truck trip — grepped `fuel_order_service.py` and confirmed it's never referenced there at all; `compute_from_orders_liters()` falls back to a direct `truck_assignment` FK when no allocation exists. Every Freightbase `FuelOrder` already has a direct single `truck_assignment` FK (no allocation splitting exists), so the "legacy fallback" path is actually the *only* path needed here — the allocation model can be skipped entirely, not just deferred. Real scope reduction, not a corner cut.
+- `sync_consumption_checkpoint()` is wired via a Django `post_save` signal in Thosmamis (`apps/fuel_management/apps.py`). Ported as a direct call at the end of `FuelConsumptionCheckpoint.save()` instead — identical effect, no signal-registration boilerplate needed for one connection.
+- `get_trip_fuel_liters_summary()`'s core numbers (from_orders/from_balance/total_issued/consumed/remaining_for_trip/truck_current/tank_below_trip_total/reconciliation_gap) were ported; the 5-cause diagnostic breakdown (`negative_balance`/`consumed_on_other_trip`/`consumed_outside_checkpoints`/`unlinked_consumption`/`balance_reset`) was not — it's UX-layer explanation on top of correct numbers, not correctness itself, and a real scope cut given the chunking approach.
+- **Real bug found while writing tests, not in the ported code:** `TruckFuelBalance.recalculate_balance()` (called by `sync_consumption_checkpoint()`'s update-in-place path) only ever rebuilds from `reset_opening_liters` + the ledger — it has no way to see a balance that was set directly rather than through `reset_fuel_counter()`. Confirmed this matches Thosmamis's own `recalculate_balance()` exactly (not a Freightbase gap), but it's a real invariant that isn't obvious from reading the model alone. Documented in `rules.md` so future test-writers (and anyone integrating against this) don't get bitten by it the way this pass's own first test draft did.
+- Also found and fixed a real integer-vs-UUID bug of Freightbase's own making: `sync_consumption_checkpoint()`'s auto-generated `reference_code` (`f"CP-{checkpoint.id}-{timestamp}"`) overflowed `TruckFuelTransaction.reference_code`'s 50-char field, because Freightbase's UUID primary keys are far longer than Thosmamis's integer ones. Fixed by truncating to the first 8 characters of the UUID.
+
+**What was built:** `FuelCheckpointCity`/`FuelCheckpoint`/`TripFuelCheckpoint`/`FuelConsumptionCheckpoint` models; `TruckFuelTransaction.consumption_checkpoint`/`affects_balance` fields; `TruckFuelService.sync_consumption_checkpoint()`/`record_trip_balance_attribution()`; `TruckAssignment`'s five fuel-computation methods. Migration `0007_...` generated/applied cleanly.
+
+**Tests:** `apps/fuel/tests/test_fuel_checkpoints_core.py`, 14 tests, all passed after the two fixes above. Full `apps/fuel` + `apps/transportation` suite: 100/100 passed, no regressions.
+
+**Next steps:** Chunk 2 — `trip_lifecycle.py`'s `start_trip()`/`complete_trip()` hooks (carry-over attribution, fuel-completion gate with `force_complete`/`override_reason`). Needs a new `Trip.special_instructions` field (Thosmamis appends the override reason there; Freightbase's `Trip` has no equivalent field yet). Chunk 3 — checkpoint CRUD/bulk-create/trip-summary/attribute-balance endpoints.
+
+---
+
 ### 2026-08-11 — Phase B unblocked: the "genuine blocker" was under-researched, not actually unresolvable
 
 **Who/what:** Cowork session, prompted by the user asking what the pending business decision actually was before deciding it.
