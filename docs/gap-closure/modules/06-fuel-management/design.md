@@ -49,6 +49,17 @@ Invalid transitions:
 - **Two-level config, level-1 approver tries to approve twice:** `next_required_level()` returns `2` after the first decision; a second call at "level 1" (implicit — the endpoint always targets `next_required_level()`) transparently becomes a level-2 decision, gated by level-2 eligibility — matches `CashRequest`'s exact behavior, no special-casing needed.
 - **Deleting a `FuelProvider`/`FuelStation` referenced by an order:** `provider` is `PROTECT` (matches Thosmamis — an order must always have a real provider to reconcile against), `station` is `SET_NULL` (optional, matches Thosmamis).
 
+## 1b. API surface (Phase B — cash + credit only)
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/fuel/providers/{id}/deposit-cash/` | `can_manage_fuel_orders` | Body: `{"amount": "...", "currency": "...", "source_branch": "<uuid, optional>", "reference_code": "...", "notes": "..."}`. Rejects: amount ≤ 0 (400), unknown branch (400), insufficient branch balance (400) |
+| POST | `/api/v1/fuel/providers/{id}/repay-credit/` | `can_manage_fuel_orders` | Same body shape. Rejects: amount ≤ 0 (400), amount > `cached_amount_owed` (400), insufficient branch balance if `source_branch` given (400) |
+| GET | `/api/v1/fuel/providers/balances/` | `IsTenantMember` | Per-provider cash + credit columns only (no tire columns yet) |
+| GET/list only | `/api/v1/fuel/settlement-ledger-entries/` | `IsTenantMember` | Read-only — entries are created internally by the two actions above and by `FuelOrder.issue()`, never via direct create, matching this program's audit-trail-record pattern (e.g. `LoanPayment`/`DeductionPayment` in Module 5) |
+
+`FuelOrder.issue()` (Phase A endpoint) now also enforces, inside the same transaction: `payment_type='credit'` → provider must have `allows_credit=True` and `cached_amount_owed + actual_cost` must not exceed `credit_limit` (if set); `payment_type='deposit'` → `cached_cash_balance` must cover `actual_cost`. Either failure raises before the order's own state changes (order stays `approved`, 400 returned).
+
 ## 6. Reused patterns
 
 - Multi-level approval: `apps.cash.CashSystemConfiguration` + `can_approve_at_level`/`is_eligible_approver` (`apps.cash.permissions`), imported directly — do not build a parallel `FuelSystemConfiguration`.

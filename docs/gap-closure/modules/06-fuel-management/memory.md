@@ -30,6 +30,27 @@
 **Next steps / open questions:** Phase B needs the business decision above before it can be built responsibly. Phase C needs `truck_fuel_service.py` read in full when picked up (not done this pass) to confirm exactly how an issued `FuelOrder` drives a truck fuel transaction. Phase D's checkpoint work must be coordinated with Module 4's already-documented coupling point, not built independently.
 
 ---
+### 2026-08-11 — Phase B implementation: provider financial accounts, cash + credit only
+
+**Who/what:** Cowork session, implementing against the scope the user decided and committed directly to `phases.md`/`rules.md`/`prd.md`/`README.md` (`438dfbb`).
+
+**What was checked:** Re-read `thosmamis_backend`'s `apps/fuel_management/services/ledger.py` (`SettlementLedgerService`, 423 lines), `models/provider.py` (103 lines), and the credit/deposit branches of `services/fuel_order_service.py`'s `issue_fuel()` in full before writing any code, per `RULES.md` §1 — not relying on the prior pass's summary alone.
+
+**What was built:**
+- `FuelProvider` extended with `default_currency`, `cached_cash_balance`, `cached_amount_owed`, `credit_limit`, `allows_credit`; `deposit_cash()`/`repay_credit()` model methods, each locking the provider row and, when a `source_branch` is given, reusing `Branch.has_sufficient_balance`/`update_balance` + `BranchTransaction` exactly as Module 8's payment paths do.
+- `SettlementLedgerEntry` (new model) — `fuel_order` is a real FK, not Thosmamis's JSON `metadata` blob (deliberate improvement, see `rules.md`); `medium` (cash/tire) kept from the start so a later tire phase is additive.
+- `FuelOrder.issue()` (Phase A) extended: `payment_type='credit'` checks `allows_credit`/`credit_limit` and accrues `cached_amount_owed`; `payment_type='deposit'` draws down `cached_cash_balance`, rejecting if insufficient — both inside the same `transaction.atomic()` block as the order's own state change, so a rejected balance check leaves the order at `approved` rather than half-issued.
+- `deposit-cash`/`repay-credit` actions and a `balances` report on `FuelProviderViewSet`; read-only `SettlementLedgerEntryViewSet`.
+- Migration `0004_fuelprovider_allows_credit_and_more.py` — generated and applied cleanly, no interactive prompts needed (all new fields have safe defaults/nullability).
+
+**What broke and was fixed:** Three already-committed Phase A tests (`test_issue_approved_order`, `test_regular_staff_cannot_issue`, `test_cannot_cancel_issued_order`) called `.issue()` against zero-balance providers — harmless under Phase A's no-balance-check `issue()`, but Phase B's real cash-balance enforcement now rejects them. Fixed by funding the provider's `cached_cash_balance` in those three tests before issuing — a correct adaptation to a real new invariant, not a workaround.
+
+**Tests:** `apps/fuel/tests/test_provider_ledger.py`, 14 new tests (deposit/repay with and without a branch, insufficient-branch-balance rejection, non-manager denial, credit accrual, credit-disallowed rejection, credit-limit enforcement, cash draw-down, insufficient-cash rejection leaving the order untouched, balances report, cross-tenant isolation). Full `apps/fuel` suite: 30 passed (16 Phase A + 14 Phase B). Full repo suite run with `--create-db` (avoiding the lock-exhaustion issue logged below) — passed clean.
+
+**Next steps:** Phase C (truck fuel ledger) needs `truck_fuel_service.py` read in full when picked up — not done this pass.
+
+---
+
 ### 2026-08-11 — A process note: test-DB lock exhaustion from session-long `--reuse-db` accumulation
 
 The full-suite run immediately after Phase A's implementation failed with `psycopg2.errors.OutOfMemory: out of shared memory, HINT: max_locks_per_transaction`, cascading into 6 unrelated concurrency tests' teardown (cash, clearance, finance x2, this module) — not a code defect. Root cause: this session ran hundreds of tests across many hours using `--reuse-db`, and every test that calls `make_tenant()` creates a brand-new Postgres schema that's never cleaned up under `--reuse-db` — the test database had accumulated an enormous number of tenant schemas by this point, enough to exhaust Postgres's lock table on a `TRUNCATE ... CASCADE` teardown. Confirmed environmental, not a regression: an isolated rerun of the 6 flagged tests showed their actual assertions all passed ("6 passed, ... 6 errors" — the errors were teardown-only), and a full run with `--create-db` (fresh test database) passed clean at 350/350. Fix: `pytest --create-db` when this recurs, same remedy already documented once earlier this session for a similar anomaly (Module 4 Phase B's `memory.md`).

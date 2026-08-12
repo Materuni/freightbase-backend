@@ -162,15 +162,70 @@ class FuelOrder(StatusModel):
         return self.record_approval_decision(level=level, decided_by=user, status="rejected", notes=notes)
 
     def issue(self, issued_by, *, liters_issued=None, notes=""):
+        """Issue a fully-approved order. When a provider financial account
+        exists (Phase B), accrues the cost against the provider's cash
+        balance (payment_type='deposit') or credit line
+        (payment_type='credit') -- matches Thosmamis's
+        `FuelOrderService.issue_fuel()` for the cash/credit paths;
+        tire/hybrid/branch-auto-fund-bridge logic deliberately not ported
+        (see rules.md). Cash/credit accrual is wrapped in the same
+        transaction as the order's own state change, so a rejected
+        provider-balance check leaves the order untouched."""
+        from apps.fuel.models.settlement_ledger import SettlementLedgerEntry
+
         if self.order_status != "approved":
             raise ValueError("Fuel order must be approved before it can be issued.")
-        self.liters_issued = liters_issued if liters_issued is not None else self.liters_approved
-        self.order_status = "issued"
-        self.issued_by = issued_by
-        self.issued_at = timezone.now()
-        if notes:
-            self.notes = notes
-        self.save()
+
+        final_liters = liters_issued if liters_issued is not None else self.liters_approved
+        actual_cost = (Decimal(str(final_liters)) * Decimal(str(self.unit_price))).quantize(Decimal("0.01"))
+
+        with transaction.atomic():
+            from apps.fuel.models.provider import FuelProvider
+
+            provider = FuelProvider.objects.select_for_update().get(pk=self.provider_id)
+
+            if self.payment_type == "credit":
+                if not provider.allows_credit:
+                    raise ValueError(f"Provider {provider.name} does not allow credit.")
+                new_owed = provider.cached_amount_owed + actual_cost
+                if provider.credit_limit is not None and new_owed > provider.credit_limit:
+                    raise ValueError(f"Credit limit exceeded. Limit: {provider.credit_limit}, would owe: {new_owed}")
+                before = provider.cached_amount_owed
+                provider.cached_amount_owed = new_owed
+                provider.save(update_fields=["cached_amount_owed", "updated_at"])
+                SettlementLedgerEntry.objects.create(
+                    provider=provider, fuel_order=self, entry_type="credit_purchase", medium="cash",
+                    amount_currency=actual_cost, currency=self.currency,
+                    balance_before=before, balance_after=provider.cached_amount_owed,
+                    reference_code=self.order_number,
+                    description=f"Fuel order {self.order_number}: {final_liters}L on credit",
+                    created_by=issued_by,
+                )
+            else:
+                if provider.cached_cash_balance < actual_cost:
+                    raise ValueError(
+                        f"Insufficient provider cash balance. Available: {provider.cached_cash_balance}, Required: {actual_cost}"
+                    )
+                before = provider.cached_cash_balance
+                provider.cached_cash_balance = before - actual_cost
+                provider.save(update_fields=["cached_cash_balance", "updated_at"])
+                SettlementLedgerEntry.objects.create(
+                    provider=provider, fuel_order=self, entry_type="withdrawal", medium="cash",
+                    amount_currency=actual_cost, currency=self.currency,
+                    balance_before=before, balance_after=provider.cached_cash_balance,
+                    reference_code=self.order_number,
+                    description=f"Fuel order {self.order_number}: {final_liters}L issued",
+                    created_by=issued_by,
+                )
+
+            self.liters_issued = final_liters
+            self.order_status = "issued"
+            self.issued_by = issued_by
+            self.issued_at = timezone.now()
+            if notes:
+                self.notes = notes
+            self.save()
+
         return self
 
     def cancel(self, cancelled_by, *, reason=""):

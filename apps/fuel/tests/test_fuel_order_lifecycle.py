@@ -179,6 +179,8 @@ def test_issue_approved_order():
     with schema_context(tenant.schema_name):
         requester = make_user("fo_req9", tenant)
         order = make_order(requested_by=requester, liters_requested=Decimal("100"), unit_price=Decimal("2500"))
+        order.provider.cached_cash_balance = Decimal("10000000")
+        order.provider.save()
         order.approve(hod, liters_approved=Decimal("90"))
 
         resp = call(FuelOrderViewSet, {"post": "issue"}, hod, tenant, pk=order.id, data={"liters_issued": "85"})
@@ -197,6 +199,8 @@ def test_regular_staff_cannot_issue():
     with schema_context(tenant.schema_name):
         requester = make_user("fo_req10", tenant)
         order = make_order(requested_by=requester)
+        order.provider.cached_cash_balance = Decimal("10000000")
+        order.provider.save()
         order.approve(hod)
         resp = call(FuelOrderViewSet, {"post": "issue"}, staff, tenant, pk=order.id)
         assert resp.status_code == 403
@@ -208,6 +212,8 @@ def test_cannot_cancel_issued_order():
     with schema_context(tenant.schema_name):
         requester = make_user("fo_req11", tenant)
         order = make_order(requested_by=requester)
+        order.provider.cached_cash_balance = Decimal("10000000")
+        order.provider.save()
         order.approve(hod)
         order.issue(hod)
         resp = call(FuelOrderViewSet, {"post": "cancel"}, hod, tenant, pk=order.id)

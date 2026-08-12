@@ -37,8 +37,48 @@ Mirrors `apps.cash.models.request_approval.RequestApproval` field-for-field, sub
 - **Final destination:** `fuel_fuelorder`, `fuel_fuelorderapproval` tables, tenant schema
 - **Tenant isolation check:** tenant-scoped by schema; the shared `CashSystemConfiguration` lookup (`get_or_create_default()`) is itself tenant-scoped (one row per tenant schema); confirmed by test
 
+## 2b. Data model (Phase B — cash + credit only)
+
+### `FuelProvider` (extended)
+| Field | Type | Notes |
+|---|---|---|
+| `default_currency` | choice TZS/USD/ZMW, default TZS | |
+| `cached_cash_balance` | Decimal, default 0 | provider's prepaid cash balance |
+| `cached_amount_owed` | Decimal, default 0 | credit extended to the tenant by this provider |
+| `credit_limit` | Decimal, nullable | enforced on `payment_type='credit'` issuance |
+| `allows_credit` | Boolean, default False | gates credit issuance entirely |
+| tire fields (`cached_tire_*`, `settlement_medium`) | — | deliberately not added — see `rules.md`'s 2026-08-11 decision |
+
+### `SettlementLedgerEntry` (new)
+| Field | Type | Notes |
+|---|---|---|
+| `provider` | FK → `fuel.FuelProvider`, `PROTECT` | |
+| `fuel_order` | FK → `fuel.FuelOrder`, nullable, `SET_NULL` | **real FK**, not Thosmamis's JSON `metadata` blob — deliberate improvement, see `rules.md` |
+| `entry_type` | choice: deposit/withdrawal/credit_purchase/credit_repayment/adjustment | |
+| `medium` | choice: cash/tire, default cash | kept from the start so a future tire phase is additive, not a reshape |
+| `amount_currency` / `currency` | Decimal/Char | |
+| `balance_before` / `balance_after` | Decimal, nullable | snapshot of the affected balance around this entry |
+| `reference_code` / `description` | Char/Text | |
+| `created_by` | FK → `accounts.User`, nullable, `SET_NULL` | |
+
+## 3b. Data-flow maps (Phase B)
+
+### FuelProvider.deposit_cash / repay_credit
+- **Source:** `POST /api/v1/fuel/providers/{id}/{deposit-cash|repay-credit}/`
+- **Used by:** nothing downstream yet
+- **Altered by:** `FuelProvider.deposit_cash()`/`repay_credit()` — locks the provider row (`select_for_update`), optionally locks and debits a `source_branch` via `Branch.has_sufficient_balance`/`update_balance` (Module 8's proven pattern), creates a `SettlementLedgerEntry` and, if a branch was debited, a `BranchTransaction`
+- **Final destination:** `fuel_fuelprovider`, `fuel_settlementledgerentry`, `branches_branchtransaction` tables, tenant schema
+- **Tenant isolation check:** tenant-scoped by schema; confirmed by `test_settlement_ledger_isolated_across_tenants`
+
+### FuelOrder.issue() credit/cash accrual
+- **Source:** `POST /api/v1/fuel/fuel-orders/{id}/issue/` (Phase A endpoint, extended)
+- **Used by:** nothing downstream yet (Phase C's truck fuel ledger would consume `issued` events once built)
+- **Altered by:** `FuelOrder.issue()`, wrapped in one `transaction.atomic()` block with a `select_for_update` lock on the provider — a rejected balance check (credit limit exceeded, credit disallowed, insufficient cash) raises before the order's own state changes, so the order stays `approved` rather than landing in a half-issued state
+- **Final destination:** `fuel_fuelorder`, `fuel_fuelprovider`, `fuel_settlementledgerentry` tables, tenant schema
+- **Tenant isolation check:** tenant-scoped by schema; confirmed by test
+
 ## 4. Coupling points for later phases — documented, not built
 
-**Phase B (provider financial accounts) / Module 13 (Inventory):** `allocate-from-inventory` needs a real decision on what "inventory" means here (tire-exchange-for-fuel-value, per the flat file's own note) — confirmed with the business before building, not guessed. `FuelProvider` will need balance fields once this phase starts; none added yet to avoid a half-built financial model with no working operations on it.
+**Phase D / Module 13 (Inventory) tire-barter:** deferred per `rules.md`'s 2026-08-11 decision — `allocate-from-inventory`/`consume`, `cached_tire_*` fields, `settlement_medium` all wait on Module 13 existing and a confirmation of whether tire-barter should be general/tenant-configurable or stays Kezmak-specific. `medium` on `SettlementLedgerEntry` already has a `tire` choice reserved for this.
 
 **Phase D (structured checkpoints):** shared with Module 4's fuel-checkpoint coupling point, already documented in `docs/gap-closure/modules/04-fleet-transportation/architecture.md` §4 (`trip_lifecycle.py`'s `start_trip()`/`complete_trip()` insertion points). Re-read that section before building — don't rediscover the insertion points independently.

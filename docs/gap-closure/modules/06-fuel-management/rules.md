@@ -17,6 +17,8 @@ The remaining real, human decision was scope, not semantics: whether Freightbase
 
 Whoever picks up Module 13 should read this entry before scoping the tire-exchange question — the fuel-provider half of that integration is now explicitly cash/credit-only until Module 13 exists, not silently incomplete.
 
+**Implemented as documented above (2026-08-11).** `FuelProvider.deposit_cash()`/`repay_credit()` and `FuelOrder.issue()`'s credit/cash accrual match this decision exactly — see `phases.md` Phase B for the checked-off build list and `memory.md` for the implementation pass notes. One deliberate improvement over Thosmamis: `SettlementLedgerEntry.fuel_order` is a real FK, not the JSON `metadata` blob Thosmamis's `SettlementLedgerEntry` uses to link back to an order — a proper FK lets reports/joins query it directly, and the `medium` field (cash/tire choices) is kept from the start so a future tire phase is additive rather than a migration that reshapes the table.
+
 ## Decision: reused `apps.cash.CashSystemConfiguration` directly, no `FuelSystemConfiguration`
 
 Thosmamis's own `FuelOrder`/`FuelOrderApproval` import `apps.cash_management.models.system_config.SystemConfiguration` directly — confirmed by reading `can_be_approved_by()`/`approve()`/`FuelOrderApproval.approve()`, all of which reference the same shared config Thosmamis's cash-request module uses. Freightbase's Module 8 already built this exact mechanism (`CashSystemConfiguration`, `can_approve_at_level`, `is_eligible_approver`) — reused directly via cross-app import rather than duplicated. One tenant-wide approval policy for both cash and fuel, matching Thosmamis's own real design, not a Freightbase invention.

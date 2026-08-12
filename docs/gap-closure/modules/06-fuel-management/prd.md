@@ -1,7 +1,7 @@
 # Module 6: Fuel Management — PRD
 
-**Status:** 🔴 Not started → 🟡 Partial after this pass (Phase A only)
-**Last verified against live code:** 2026-08-11, re-verification pass against `thosmamis_backend` (the correct reference repo). `apps/fuel_management/models/{fuel_order,fuel_order_approval}.py`, `services/fuel_order_service.py`, `views/fuel_order_views.py` read in full. Freightbase's existing `apps/fuel` state (bare CRUD, no custom actions) confirmed directly, matching the flat file's own characterization exactly — no drift.
+**Status:** 🟡 Partial — Phase A (order lifecycle) and Phase B (provider financial accounts, cash + credit only) done; Phases C/D not started
+**Last verified against live code:** 2026-08-11, re-verification pass against `thosmamis_backend` (the correct reference repo). `apps/fuel_management/models/{fuel_order,fuel_order_approval}.py`, `services/fuel_order_service.py`, `views/fuel_order_views.py`, `services/ledger.py`, `models/provider.py` read in full. Freightbase's existing `apps/fuel` state confirmed directly at each phase, matching the flat file's own characterization exactly — no drift.
 
 ## 1. Why this module matters
 
@@ -38,7 +38,7 @@ This module is genuinely larger than "add the fuel order state machine," though 
 - [x] A fuel order can move through pending → approved → issued with the same multi-level approval rules as `CashRequest`, reusing the same tenant configuration. (Phase A)
 - [x] Rejection and cancellation are both real, tested transitions with correct guards (can't approve/reject a decided order, can't cancel an issued one). (Phase A)
 - [x] Orders are queryable by trip and by truck assignment; a stats-by-provider report exists. (Phase A)
-- [ ] (Phase B, scoped to cash + credit only) Provider deposit-cash/repay-credit and credit-on-issue operations correctly reflect balance changes; tire-barter explicitly out of scope until Module 13 exists.
+- [x] (Phase B, scoped to cash + credit only) Provider deposit-cash/repay-credit and credit-on-issue operations correctly reflect balance changes; tire-barter explicitly out of scope until Module 13 exists.
 - [ ] (Phase C, deferred) Every truck has a running fuel balance that updates correctly on each transaction.
 - [ ] (Phase D, deferred) Structured consumption checkpoints, settlement ledger, price snapshots, office assets all exist.
 

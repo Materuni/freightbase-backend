@@ -1,10 +1,10 @@
 from django.contrib import admin
-from apps.fuel.models import FuelProvider, FuelStation, FuelOrder, FuelOrderApproval
+from apps.fuel.models import FuelProvider, FuelStation, FuelOrder, FuelOrderApproval, SettlementLedgerEntry
 
 @admin.register(FuelProvider)
 class FuelProviderAdmin(admin.ModelAdmin):
     search_fields = ()
-    list_filter = ("status",)
+    list_filter = ("status", "allows_credit")
 
 
 @admin.register(FuelStation)
@@ -23,5 +23,11 @@ class FuelOrderAdmin(admin.ModelAdmin):
 class FuelOrderApprovalAdmin(admin.ModelAdmin):
     list_display = ("fuel_order", "level", "approver", "status")
     list_filter = ("status", "level")
+
+
+@admin.register(SettlementLedgerEntry)
+class SettlementLedgerEntryAdmin(admin.ModelAdmin):
+    list_display = ("provider", "entry_type", "medium", "amount_currency", "currency")
+    list_filter = ("entry_type", "medium")
 
 
