@@ -39,12 +39,18 @@
 - [x] Tests: issuance wiring (with/without a resolvable vehicle), consumption draw-down + insufficient-balance rejection, adjustment (positive/negative-result-rejected/role-gated), reset (baseline + audit log + role-gated), recalculate, statistics, statement running-balance, transaction list filter, cross-tenant isolation — `apps/fuel/tests/test_truck_fuel.py`, 14 tests
 
 ## Phase D — Checkpoints, settlement ledger, price snapshots, office assets
-**Status:** Not started
-**Depends on:** Phase B (settlement ledger settles provider balances); coordinate checkpoints with Module 4's already-documented coupling point (`04-fleet-transportation/architecture.md` §4) before building
+**Status:** 🟡 Partial (2026-08-12) — small pieces done; structured checkpoints deliberately deferred to its own pass
+**Depends on:** Phase B (settlement ledger settles provider balances) — met; coordinate checkpoints with Module 4's already-documented coupling point (`04-fleet-transportation/architecture.md` §4) before building the deferred half
 
-- [ ] Structured checkpoint models (shared build with Module 4, not two independent implementations)
-- [ ] `SettlementLedgerEntry` + reverse action
-- [ ] `FuelPriceSnapshot`, `OfficeAsset`
+**Scope split (2026-08-12):** Re-read Thosmamis's checkpoint system in full (`models/fuel_checkpoint.py`, `TruckAssignment.compute_from_orders_liters()`/`compute_from_balance_liters()`/`attribute_balance_to_trip()`/`get_trip_fuel_liters_summary()` in `transportation/models/trip.py`, the fuel-completion gate in `transportation/views/trip_views.py`) — it's a genuinely large, separately-evolved feature (19 migrations in Thosmamis, including production backfill/bug-fix migrations), with its own `FuelOrderTruckAllocation` model not yet even scoped on the Freightbase side. Given a live time constraint this session, split Phase D: ship the small, self-contained pieces now (`FuelPriceSnapshot`, `OfficeAsset` + `FuelOrder.office_asset`), leave structured checkpoints + the trip-lifecycle hooks as their own follow-up pass rather than compress a business-critical trip-completion gate into a rushed implementation. Human-confirmed via AskUserQuestion, not assumed.
+
+- [x] `FuelPriceSnapshot` — provider/station-scoped price-per-liter history, matches Thosmamis field-for-field. Not yet wired into `FuelOrder.save()` as an automatic price source (still manual `unit_price`, Phase A) — a later refinement
+- [x] `OfficeAsset` (vehicle/generator) + `FuelOrder.office_asset` FK (single primary asset; Thosmamis's `office_assets` M2M for "additional assets on one order" not ported — no evidence it's needed yet)
+- [ ] Structured checkpoint models (`FuelCheckpointCity`/`FuelCheckpoint`/`TripFuelCheckpoint`/`FuelConsumptionCheckpoint`, `FuelOrderTruckAllocation`) — shared build with Module 4, not two independent implementations. **Deferred, see scope-split note above.**
+- [ ] Trip-lifecycle hooks: carry-over attribution on `start_trip()`, fuel-completion gate (with `force_complete`/`override_reason`) on `complete_trip()` — insertion points already marked in `apps/transportation/services/trip_lifecycle.py`. **Deferred alongside checkpoints.**
+- [ ] `TruckAssignment.compute_from_orders_liters()`/`compute_from_balance_liters()`/`attribute_balance_to_trip()`/`get_trip_fuel_liters_summary()` — needed by the gate above. **Deferred.**
+- [ ] Settlement ledger tire-medium half — still correctly blocked on Module 13 (unchanged from Phase B's decision, see `rules.md`)
+- [x] Tests: `apps/fuel/tests/test_price_snapshot_office_asset.py`, 5 tests (create, FuelOrder linkage, filter-by-provider, non-positive-price rejection, cross-tenant isolation)
 
 ---
 

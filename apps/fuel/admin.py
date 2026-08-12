@@ -1,7 +1,7 @@
 from django.contrib import admin
 from apps.fuel.models import (
     FuelProvider, FuelStation, FuelOrder, FuelOrderApproval, SettlementLedgerEntry,
-    TruckFuelBalance, TruckFuelTransaction, TruckFuelResetLog,
+    TruckFuelBalance, TruckFuelTransaction, TruckFuelResetLog, OfficeAsset, FuelPriceSnapshot,
 )
 
 @admin.register(FuelProvider)
@@ -49,5 +49,17 @@ class TruckFuelTransactionAdmin(admin.ModelAdmin):
 @admin.register(TruckFuelResetLog)
 class TruckFuelResetLogAdmin(admin.ModelAdmin):
     list_display = ("vehicle", "opening_liters", "previous_balance", "reset_at")
+
+
+@admin.register(OfficeAsset)
+class OfficeAssetAdmin(admin.ModelAdmin):
+    list_display = ("name", "asset_type", "plate_or_identifier", "status")
+    list_filter = ("asset_type", "status")
+
+
+@admin.register(FuelPriceSnapshot)
+class FuelPriceSnapshotAdmin(admin.ModelAdmin):
+    list_display = ("provider", "price_per_liter", "currency", "effective_from", "effective_to")
+    list_filter = ("currency",)
 
 

@@ -6,13 +6,14 @@ class FuelOrderSerializer(serializers.ModelSerializer):
     vehicle_name = serializers.CharField(source="vehicle.name", read_only=True, default=None)
     provider_name = serializers.CharField(source="provider.name", read_only=True, default=None)
     station_name = serializers.CharField(source="station.name", read_only=True, default=None)
+    office_asset_name = serializers.CharField(source="office_asset.name", read_only=True, default=None)
     requested_by_name = serializers.CharField(source="requested_by.get_full_name", read_only=True, default=None)
 
     class Meta:
         model = FuelOrder
         fields = [
             "id", "order_number", "order_source", "vehicle", "vehicle_name", "trip", "truck_assignment",
-            "clearance_file", "provider", "provider_name", "station", "station_name",
+            "clearance_file", "office_asset", "office_asset_name", "provider", "provider_name", "station", "station_name",
             "liters_requested", "liters_approved", "liters_issued", "currency", "unit_price", "total_cost",
             "payment_type", "order_status", "requested_by", "requested_by_name", "approved_by", "approved_at",
             "issued_by", "issued_at", "notes", "reference_code",

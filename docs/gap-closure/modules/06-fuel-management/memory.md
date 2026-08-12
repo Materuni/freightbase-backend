@@ -72,6 +72,22 @@
 
 ---
 
+### 2026-08-12 — Phase D (partial): price snapshots + office assets, checkpoints deliberately deferred
+
+**Who/what:** Cowork session, continuing the auto-chain after Phase C's commit (`e10bc33`). The user flagged a live time constraint mid-session ("I don't have time for that", re: a ~52-minute full-suite wait) — a real signal that shaped this entry's scoping decision, not just the earlier wait-handling one.
+
+**What was checked:** Read Thosmamis's `models/fuel_checkpoint.py`, `models/price_snapshot.py`, `models/office_asset.py` in full; grepped and read `TruckAssignment.compute_from_orders_liters()`/`compute_from_balance_liters()`/`attribute_balance_to_trip()` (`apps/transportation/models/trip.py`) and the fuel-completion gate inside `TripCompleteView` (`apps/transportation/views/trip_views.py`) in full before deciding anything.
+
+**What was found:** The checkpoint half of Phase D is a large, separately-evolved subsystem — route-segment fuel ratios, computed-and-frozen consumption snapshots, a `FuelOrderTruckAllocation` model not yet scoped on the Freightbase side at all, and a trip-completion gate that blocks a business-critical action. ~19 migrations in Thosmamis against this subsystem, including named backfill/bug-fix migrations — real evidence it wasn't simple to build correctly the first time there either.
+
+**Decision (human, via AskUserQuestion, given the stated time constraint):** Split Phase D. Ship `FuelPriceSnapshot` (provider/station price-per-liter history) and `OfficeAsset` (+ `FuelOrder.office_asset` FK) now — both small, self-contained, no tricky logic. Leave structured checkpoints + the two `trip_lifecycle.py` hook insertion points (already marked, per Module 4's `architecture.md` §4) as their own dedicated follow-up pass, rather than compress a business-critical gate into a rushed implementation just to keep the auto-chain moving. See `rules.md`'s matching decision entry for what the next session needs to re-verify before starting that half.
+
+**What was built:** `FuelPriceSnapshot`, `OfficeAsset`, `FuelOrder.office_asset` FK (single primary asset — Thosmamis's `office_assets` M2M for multiple assets on one order not ported, no evidence it's needed yet). Migration `0006_...` generated/applied cleanly. 5 new tests (`test_price_snapshot_office_asset.py`), all passed first run.
+
+**Next steps:** The checkpoint half is the real remaining item in this module. Whoever picks it up should re-read the source files above fresh, not trust this summary, and scope `FuelOrderTruckAllocation` before assuming anything about multi-truck fuel orders ports directly.
+
+---
+
 ### 2026-08-11 — A process note: test-DB lock exhaustion from session-long `--reuse-db` accumulation
 
 The full-suite run immediately after Phase A's implementation failed with `psycopg2.errors.OutOfMemory: out of shared memory, HINT: max_locks_per_transaction`, cascading into 6 unrelated concurrency tests' teardown (cash, clearance, finance x2, this module) — not a code defect. Root cause: this session ran hundreds of tests across many hours using `--reuse-db`, and every test that calls `make_tenant()` creates a brand-new Postgres schema that's never cleaned up under `--reuse-db` — the test database had accumulated an enormous number of tenant schemas by this point, enough to exhaust Postgres's lock table on a `TRUNCATE ... CASCADE` teardown. Confirmed environmental, not a regression: an isolated rerun of the 6 flagged tests showed their actual assertions all passed ("6 passed, ... 6 errors" — the errors were teardown-only), and a full run with `--create-db` (fresh test database) passed clean at 350/350. Fix: `pytest --create-db` when this recurs, same remedy already documented once earlier this session for a similar anomaly (Module 4 Phase B's `memory.md`).

@@ -1,6 +1,6 @@
 # Module 6: Fuel Management — PRD
 
-**Status:** 🟡 Partial — Phases A (order lifecycle), B (provider financial accounts, cash + credit only), and C (truck fuel ledger) done; Phase D not started
+**Status:** 🟡 Partial — Phases A (order lifecycle), B (provider financial accounts, cash + credit only), and C (truck fuel ledger) done; Phase D partial (price snapshots + office assets done, structured checkpoints deliberately deferred — see rules.md)
 **Last verified against live code:** 2026-08-11, re-verification pass against `thosmamis_backend` (the correct reference repo). `apps/fuel_management/models/{fuel_order,fuel_order_approval}.py`, `services/fuel_order_service.py`, `views/fuel_order_views.py`, `services/ledger.py`, `models/provider.py` read in full. Freightbase's existing `apps/fuel` state confirmed directly at each phase, matching the flat file's own characterization exactly — no drift.
 
 ## 1. Why this module matters
@@ -42,7 +42,8 @@ This module is genuinely larger than "add the fuel order state machine," though 
 - [x] Orders are queryable by trip and by truck assignment; a stats-by-provider report exists. (Phase A)
 - [x] (Phase B, scoped to cash + credit only) Provider deposit-cash/repay-credit and credit-on-issue operations correctly reflect balance changes; tire-barter explicitly out of scope until Module 13 exists.
 - [x] (Phase C) Every truck has a running fuel balance that updates correctly on each transaction.
-- [ ] (Phase D, deferred) Structured consumption checkpoints, settlement ledger, price snapshots, office assets all exist.
+- [x] (Phase D, partial) Price snapshots and office assets exist.
+- [ ] (Phase D, deferred to its own pass) Structured consumption checkpoints and the trip-lifecycle carryover/completion-gate hooks — see rules.md's 2026-08-12 decision.
 
 ## 5. Dependencies
 

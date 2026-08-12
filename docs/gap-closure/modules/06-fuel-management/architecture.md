@@ -116,6 +116,13 @@ Immutable audit row per reset: `vehicle`, `opening_liters`, `previous_balance`, 
 - **Final destination:** `fuel_truckfueltransaction`, `fuel_truckfuelbalance`, `fuel_truckfuelresetlog` tables, tenant schema
 - **Tenant isolation check:** tenant-scoped by schema; confirmed by test
 
+## 2d. Data model (Phase D, partial — price snapshots + office assets)
+
+### `FuelPriceSnapshot` (new) / `OfficeAsset` (new)
+Both match Thosmamis's models field-for-field (see `models/price_snapshot.py`, `models/office_asset.py`). `FuelOrder` gained an `office_asset` FK (nullable, `SET_NULL`) for `order_source='office'` orders — single primary asset only, not Thosmamis's `office_assets` M2M (no evidence multi-asset orders are needed yet). Neither model has any business logic beyond CRUD; `FuelPriceSnapshot` isn't wired into `FuelOrder.save()` as an automatic price source (still manual `unit_price`, per Phase A) — a later refinement, not part of this pass.
+
+**Structured checkpoints (the larger half of Phase D) are deliberately deferred to their own pass** — see `rules.md`'s 2026-08-12 decision entry for the full re-verification this uncovered and what the next session needs to re-check before starting.
+
 ## 4. Coupling points for later phases — documented, not built
 
 **Phase D / Module 13 (Inventory) tire-barter:** deferred per `rules.md`'s 2026-08-11 decision — `allocate-from-inventory`/`consume`, `cached_tire_*` fields, `settlement_medium` all wait on Module 13 existing and a confirmation of whether tire-barter should be general/tenant-configurable or stays Kezmak-specific. `medium` on `SettlementLedgerEntry` already has a `tire` choice reserved for this.

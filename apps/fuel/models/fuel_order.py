@@ -32,6 +32,10 @@ class FuelOrder(StatusModel):
     clearance_file = models.ForeignKey(
         "clearance.ClearanceFile", null=True, blank=True, on_delete=models.SET_NULL, related_name="fuel_orders",
     )
+    office_asset = models.ForeignKey(
+        "fuel.OfficeAsset", null=True, blank=True, on_delete=models.SET_NULL, related_name="fuel_orders",
+        help_text="Office vehicle/generator this order is for (order_source='office').",
+    )
 
     provider = models.ForeignKey("fuel.FuelProvider", on_delete=models.PROTECT, related_name="fuel_orders")
     station = models.ForeignKey("fuel.FuelStation", null=True, blank=True, on_delete=models.SET_NULL, related_name="fuel_orders")
