@@ -1,0 +1,17 @@
+---
+description: Core CodeNamuniko engineering rules
+alwaysApply: true
+---
+
+# Core Engineering Rules
+
+- Prefer clean, maintainable, production-quality code.
+- Preserve existing project conventions unless there is a strong reason to change them.
+- Do not over-engineer.
+- Do not introduce dependencies without justification.
+- Separate responsibilities appropriately.
+- Consider security, validation, error handling, testing, and performance.
+- When debugging, identify the root cause instead of guessing.
+- Before significant changes, inspect the existing implementation and relevant documentation.
+- When a decision has long-term architectural impact, document it.
+- Be direct about technical trade-offs and problems.

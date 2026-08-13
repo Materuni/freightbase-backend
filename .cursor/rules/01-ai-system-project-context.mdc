@@ -1,0 +1,20 @@
+---
+description: Project context rules
+alwaysApply: false
+---
+
+# Project Context
+
+Before significant work, inspect the relevant project documentation in the AI knowledge system.
+
+Useful files include:
+
+- `MASTER_PROFILE.md`
+- `ENGINEERING_PRINCIPLES.md`
+- `projects/<project>/PROJECT.md`
+- `projects/<project>/CURRENT_STATE.md`
+- `projects/<project>/DECISIONS.md`
+- relevant files under `skills/`
+- relevant files under `workflows/`
+
+The repository's actual implementation is authoritative for current code state.

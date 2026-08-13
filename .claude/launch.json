@@ -1,0 +1,15 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "freightbase-frontend",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd '/Users/codenamuniko/Development/Office/Materuni/Projects/Logistics/Frontend/freightbase-frontend' && npm run dev"
+      ],
+      "port": 3000,
+      "url": "http://phaseaverify.localhost:3000"
+    }
+  ]
+}
