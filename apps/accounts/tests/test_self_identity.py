@@ -47,6 +47,46 @@ def test_me_view_returns_archetype_for_active_member():
     assert resp.data["archetype"] == "finance"
 
 
+def test_me_view_returns_profile_fields():
+    tenant = make_tenant("t_self_me_profile")
+    user = make_user("profile_user")
+    user.first_name = "Jane"
+    user.last_name = "Doe"
+    user.phone = "+255700000000"
+    user.save(update_fields=["first_name", "last_name", "phone"])
+    make_membership(user, tenant, role="staff", archetype="hod")
+
+    req = APIRequestFactory().get("/")
+    req.tenant = tenant
+    force_authenticate(req, user=user)
+    resp = MeView.as_view()(req)
+
+    assert resp.status_code == 200
+    assert resp.data["first_name"] == "Jane"
+    assert resp.data["last_name"] == "Doe"
+    assert resp.data["phone"] == "+255700000000"
+    assert resp.data["display_name"] == "Jane Doe"
+    assert resp.data["archetype"] == "hod"
+
+
+def test_me_view_patch_updates_profile():
+    tenant = make_tenant("t_self_me_patch")
+    user = make_user("patch_user")
+    make_membership(user, tenant)
+
+    req = APIRequestFactory().patch("/", {"first_name": "Sam", "last_name": "Okello", "phone": "0712345678"}, format="json")
+    req.tenant = tenant
+    force_authenticate(req, user=user)
+    resp = MeView.as_view()(req)
+
+    assert resp.status_code == 200
+    assert resp.data["display_name"] == "Sam Okello"
+    user.refresh_from_db()
+    assert user.first_name == "Sam"
+    assert user.last_name == "Okello"
+    assert user.phone == "0712345678"
+
+
 def test_me_view_archetype_none_when_no_active_membership():
     tenant = make_tenant("t_self_me_none")
     user = make_user("me_user_none")
@@ -69,7 +109,7 @@ def test_login_serializer_returns_archetype():
 
     req = APIRequestFactory().post("/")
     req.tenant = tenant
-    s = LoginSerializer(data={"username": "login_user", "password": "orig-pw-12345"}, context={"request": req})
+    s = LoginSerializer(data={"email": "login_user@example.com", "password": "orig-pw-12345"}, context={"request": req})
     with schema_context(tenant.schema_name):
         assert s.is_valid(), s.errors
         data = s.validated_data

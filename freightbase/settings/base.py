@@ -88,6 +88,11 @@ AUTH_USER_MODEL = "accounts.User"
 # was silently a no-op. Phase D's ChangePasswordView/PasswordResetConfirmView
 # both call validate_password() expecting it to actually reject weak
 # passwords, so this needed to be real, not just those two call sites.
+AUTHENTICATION_BACKENDS = [
+    "apps.accounts.backends.EmailBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},

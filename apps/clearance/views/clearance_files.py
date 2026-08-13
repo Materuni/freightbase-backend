@@ -16,7 +16,7 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, IsTenantMember]
     filter_backends = [DjangoFilterBackend, SearchFilter]
     filterset_fields = ['file_type', 'clearance_sub_type', 'file_status', 'priority', 'client', 'workflow_type']
-    search_fields = ["file_number", "bl_number", "origin", "destination"]
+    search_fields = ["file_number", "bl_number", "origin", "destination", "description"]
 
     def get_queryset(self):
         return ClearanceFile.internal.select_related(

@@ -5,6 +5,7 @@ from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.accounts.models import User, Membership
+from apps.accounts.utils import username_from_email
 from apps.tenants.models import Tenant, Domain
 from apps.tenants import subdomains
 from apps.billing.models import Plan
@@ -22,14 +23,15 @@ class TenantRegistrationSerializer(serializers.Serializer):
     # a live preview + availability). Optional: falls back to the company name.
     subdomain = serializers.CharField(max_length=40, required=False, allow_blank=True)
     plan_code = serializers.CharField(max_length=30, default="starter")
-    admin_username = serializers.CharField(max_length=150)
+    admin_first_name = serializers.CharField(max_length=150)
+    admin_last_name = serializers.CharField(max_length=150)
     admin_email = serializers.EmailField()
     admin_password = serializers.CharField(min_length=8, write_only=True)
     contact_phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
 
-    def validate_admin_username(self, value):
-        if User.objects.filter(username=value).exists():
-            raise serializers.ValidationError("That username is already taken.")
+    def validate_admin_email(self, value):
+        if User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("An account with this email already exists.")
         return value
 
     def validate_subdomain(self, value):
@@ -71,7 +73,12 @@ class TenantRegistrationSerializer(serializers.Serializer):
         Domain.objects.create(domain=domain, tenant=tenant, is_primary=True)
 
         with transaction.atomic():
-            user = User(username=validated_data["admin_username"], email=validated_data["admin_email"])
+            user = User(
+                username=username_from_email(validated_data["admin_email"]),
+                email=validated_data["admin_email"],
+                first_name=validated_data["admin_first_name"],
+                last_name=validated_data["admin_last_name"],
+            )
             user.set_password(validated_data["admin_password"])
             user.save()
             Membership.objects.create(user=user, tenant=tenant, role="owner", status="active")
@@ -83,7 +90,7 @@ class TenantRegistrationSerializer(serializers.Serializer):
         return {
             "tenant": {"id": str(tenant.id), "name": tenant.name, "schema": schema, "plan": plan.code},
             "subscription": {"status": subscription.status, "trial_ends_at": subscription.trial_ends_at},
-            "user": {"username": user.username, "email": user.email, "role": "owner"},
+            "user": {"email": user.email, "role": "owner"},
             "subdomain": schema.replace("_", "-"),
             "workspace_domain": domain,
             "access": str(refresh.access_token),

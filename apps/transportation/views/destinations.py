@@ -1,4 +1,5 @@
 from rest_framework import viewsets
+from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated
 
 from apps.core.mixins import TenantScopedMixin
@@ -14,6 +15,8 @@ class DestinationViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
     serializer_class = DestinationSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
+    filter_backends = [SearchFilter]
+    search_fields = ["name", "country"]
 
     def get_queryset(self):
         return Destination.internal.all()

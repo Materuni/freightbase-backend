@@ -11,7 +11,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from apps.accounts.serializers import LoginSerializer, TenantRegistrationSerializer, ResolveWorkspaceSerializer
+from apps.accounts.serializers import LoginSerializer, TenantRegistrationSerializer, ResolveWorkspaceSerializer, UpdateProfileSerializer, build_me_payload
 from apps.accounts.models import Membership, LoginHandoff, User
 
 
@@ -48,7 +48,7 @@ class CheckSubdomainView(APIView):
 
 
 class ResolveWorkspaceView(APIView):
-    """Apex sign-in, step one (public schema): verify username/password and
+    """Apex sign-in, step one (public schema): verify email/password and
     return the list of workspaces this user can enter, each with a one-time
     handoff code. The frontend redirects to the right subdomain (auto if
     there's exactly one) to complete sign-in via HandoffLoginView."""
@@ -94,7 +94,7 @@ class HandoffLoginView(APIView):
         return Response({
             "access": str(refresh.access_token),
             "refresh": str(refresh),
-            "username": user.get_username(),
+            "email": user.email,
             "tenant": {"id": str(tenant.id), "name": tenant.name, "schema": tenant.schema_name},
             "role": membership.role,
             "archetype": membership.archetype,
@@ -115,15 +115,14 @@ class MeView(APIView):
 
     def get(self, request):
         tenant = getattr(request, "tenant", None)
-        m = Membership.objects.filter(user=request.user, tenant=tenant, status="active").first() if tenant else None
-        return Response({
-            "username": request.user.get_username(),
-            "email": request.user.email,
-            "is_platform_admin": request.user.is_platform_admin,
-            "tenant": {"id": str(tenant.id), "name": tenant.name, "schema": tenant.schema_name} if tenant else None,
-            "role": m.role if m else None,
-            "archetype": m.archetype if m else None,
-        })
+        return Response(build_me_payload(request.user, tenant))
+
+    def patch(self, request):
+        tenant = getattr(request, "tenant", None)
+        s = UpdateProfileSerializer(request.user, data=request.data, partial=True)
+        s.is_valid(raise_exception=True)
+        s.save()
+        return Response(build_me_payload(request.user, tenant))
 
 
 class MyWorkspacesView(APIView):
@@ -254,4 +253,4 @@ class VerifyTokenView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response({"valid": True, "username": request.user.get_username(), "email": request.user.email})
+        return Response({"valid": True, "email": request.user.email})

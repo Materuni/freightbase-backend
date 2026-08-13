@@ -6,3 +6,5 @@ staticfiles
 media
 .pytest_cache
 node_modules
+.cursor
+.claude

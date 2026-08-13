@@ -20,10 +20,15 @@ class ChangePasswordView(APIView):
     def post(self, request):
         current_password = request.data.get("current_password")
         new_password = request.data.get("new_password")
+        new_password_confirm = request.data.get("new_password_confirm")
         if not (current_password and new_password):
             return Response({"detail": "current_password and new_password are required."}, status=status.HTTP_400_BAD_REQUEST)
+        if new_password_confirm is not None and new_password != new_password_confirm:
+            return Response({"detail": "New passwords do not match."}, status=status.HTTP_400_BAD_REQUEST)
         if not request.user.check_password(current_password):
             return Response({"detail": "Current password is incorrect."}, status=status.HTTP_400_BAD_REQUEST)
+        if current_password == new_password:
+            return Response({"detail": "New password must be different from your current password."}, status=status.HTTP_400_BAD_REQUEST)
         try:
             validate_password(new_password, user=request.user)
         except DjangoValidationError as e:

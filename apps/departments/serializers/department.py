@@ -25,11 +25,11 @@ class JobCategorySerializer(serializers.ModelSerializer):
 
 
 class DepartmentAssignmentSerializer(serializers.ModelSerializer):
-    username = serializers.CharField(source="user.username", read_only=True)
+    email = serializers.CharField(source="user.email", read_only=True)
     department_name = serializers.CharField(source="department.name", read_only=True)
     job_category_name = serializers.CharField(source="job_category.name", read_only=True, default=None)
 
     class Meta:
         model = DepartmentAssignment
-        fields = ["id", "user", "username", "department", "department_name", "job_category", "job_category_name"]
+        fields = ["id", "user", "email", "department", "department_name", "job_category", "job_category_name"]
         read_only_fields = ["id"]

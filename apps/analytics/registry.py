@@ -74,7 +74,7 @@ def _cash_requests(filters):
     headers = ["Request #", "Requested by", "Description", "Amount requested", "Amount approved",
                "Amount paid", "Approval status", "Payment status"]
     rows = [
-        [c.request_number, c.requested_by.username, c.description, c.amount_requested,
+        [c.request_number, c.requested_by.email, c.description, c.amount_requested,
          c.amount_approved, c.amount_paid, c.approval_status, c.payment_status]
         for c in qs
     ]

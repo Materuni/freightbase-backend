@@ -20,9 +20,9 @@ class ClearanceWorkflowTypeSerializer(serializers.ModelSerializer):
 
 class ClearanceStatusEventSerializer(serializers.ModelSerializer):
     stage_name = serializers.CharField(source="stage.name", read_only=True, default=None)
-    changed_by_username = serializers.CharField(source="changed_by.username", read_only=True, default=None)
+    changed_by_email = serializers.CharField(source="changed_by.email", read_only=True, default=None)
 
     class Meta:
         model = ClearanceStatusEvent
-        fields = ["id", "file", "stage", "stage_name", "notes", "changed_by", "changed_by_username", "created_at"]
+        fields = ["id", "file", "stage", "stage_name", "notes", "changed_by", "changed_by_email", "created_at"]
         read_only_fields = fields

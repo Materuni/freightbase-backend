@@ -322,8 +322,8 @@ def test_users_by_department_lists_only_active_members_of_that_department():
         req.tenant = tenant
         force_authenticate(req, user=owner)
         resp = UsersByDepartmentView.as_view()(req, department_id=str(dept.id))
-        usernames = {row["username"] for row in resp.data}
-        assert usernames == {"by_department_in"}
+        emails = {row["email"] for row in resp.data}
+        assert emails == {"by_department_in@example.com"}
 
 
 def test_role_options_returns_role_and_archetype_choices():

@@ -105,7 +105,7 @@ class Command(BaseCommand):
                 vehicle=random.choice(vehicles), driver=random.choice(drivers),
                 origin=random.choice(["Dar Port", "Dar es Salaam", "Arusha"]),
                 destination=random.choice(["Lusaka", "Lubumbashi", "Kigali", "Mwanza", "Mbeya"]),
-                direction=random.choice(["import", "export", "domestic"]),
+                direction=random.choice(["go", "return"]),
                 departure_date=dep, expected_return_date=dep + timedelta(days=random.randint(3, 14)),
                 trip_status=random.choice(tr_status),
                 quotation_amount=Decimal(random.randint(15, 90)) * 100000, currency="TZS",

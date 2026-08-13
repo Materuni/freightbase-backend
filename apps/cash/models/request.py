@@ -267,6 +267,20 @@ class CashRequest(StatusModel):
 
         return reversed_total
 
+    def withdraw_request(self, *, withdrawn_by, reason=""):
+        """Allow the creator to cancel a request that has not been approved
+        or paid yet. Marks the record suspended so it stays visible in
+        history but drops out of pending approval queues."""
+        if withdrawn_by.id != self.requested_by_id:
+            raise PermissionError("Only the request creator can cancel this request.")
+        if self.approval_status != "pending":
+            raise ValueError("Only pending requests can be canceled.")
+        if self.payment_status != "not_paid" or Decimal(str(self.amount_paid)) > 0:
+            raise ValueError("Cannot cancel a request that has payments.")
+        self.approval_notes = reason or "Canceled by requester."
+        self.suspend(changed_by=withdrawn_by)
+        return self
+
     @classmethod
     def _next_request_number(cls, year: int) -> str:
         prefix = f"CR-{year}-"

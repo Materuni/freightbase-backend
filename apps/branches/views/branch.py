@@ -65,7 +65,7 @@ class BranchViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             writer.writerow([
                 txn.id, txn.transaction_type, txn.currency, txn.amount, txn.status, txn.current_status,
                 txn.balance_before, txn.balance_after, txn.description,
-                txn.created_by.get_username() if txn.created_by else "",
+                txn.created_by.email if txn.created_by else "",
                 txn.created_at.isoformat(),
             ])
         return response

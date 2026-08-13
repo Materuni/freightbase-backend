@@ -12,6 +12,12 @@ class User(AbstractUser, UUIDModel):
     def __str__(self):
         return self.get_username()
 
+    @property
+    def display_name(self) -> str:
+        """First + last name for UI; falls back to email when unset."""
+        name = f"{self.first_name} {self.last_name}".strip()
+        return name or self.email
+
     def _membership_for(self, tenant):
         """Active Membership row for this user on `tenant`, or None.
 

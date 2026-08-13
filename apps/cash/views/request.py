@@ -219,6 +219,18 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             return Response({"detail": str(e)}, status=400)
         return Response(CashRequestSerializer(cr).data)
 
+    @action(detail=True, methods=["post"])
+    def withdraw(self, request, pk=None):
+        """Creator-only: cancel a not-yet-approved request."""
+        cr = self.get_object()
+        try:
+            cr.withdraw_request(withdrawn_by=request.user, reason=request.data.get("reason", ""))
+        except PermissionError as e:
+            return Response({"detail": str(e)}, status=403)
+        except ValueError as e:
+            return Response({"detail": str(e)}, status=400)
+        return Response(CashRequestSerializer(cr).data)
+
     @action(detail=False, methods=["post"], url_path="bulk-pay")
     def bulk_pay(self, request):
         """Pay several approved requests from one branch, atomically —
@@ -272,7 +284,7 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             "iou": qs.filter(is_iou_request=True).count(),
         }
         by_user = list(
-            qs.values("requested_by__username")
+            qs.values("requested_by__email")
             .annotate(count=Count("id"), total_amount=Sum("amount_requested"))
             .order_by("-count")[:10]
         )

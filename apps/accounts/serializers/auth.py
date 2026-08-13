@@ -10,7 +10,13 @@ class LoginSerializer(TokenObtainPairSerializer):
     """Login on a tenant subdomain. The tenant is determined by the URL, so we
     just authenticate the user and confirm they're a member of THIS workspace."""
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields.pop(self.username_field)
+        self.fields["email"] = serializers.EmailField()
+
     def validate(self, attrs):
+        attrs[self.username_field] = attrs.pop("email")
         super().validate(attrs)  # authenticates -> self.user
         tenant = getattr(self.context["request"], "tenant", None)
         if tenant is None or connection.schema_name == get_public_schema_name():
@@ -23,7 +29,7 @@ class LoginSerializer(TokenObtainPairSerializer):
         return {
             "access": str(refresh.access_token),
             "refresh": str(refresh),
-            "username": self.user.username,
+            "email": self.user.email,
             "tenant": {"id": str(tenant.id), "name": tenant.name, "schema": tenant.schema_name},
             "role": membership.role,
             "archetype": membership.archetype,

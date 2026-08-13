@@ -3,11 +3,11 @@ from apps.cash.models import ContainerDepositStatusHistory, DepositRollOver
 
 
 class ContainerDepositStatusHistorySerializer(serializers.ModelSerializer):
-    changed_by_username = serializers.CharField(source="changed_by.username", read_only=True, default=None)
+    changed_by_email = serializers.CharField(source="changed_by.email", read_only=True, default=None)
 
     class Meta:
         model = ContainerDepositStatusHistory
-        fields = ["id", "from_status", "to_status", "changed_by", "changed_by_username", "notes", "created_at"]
+        fields = ["id", "from_status", "to_status", "changed_by", "changed_by_email", "notes", "created_at"]
         read_only_fields = fields
 
 

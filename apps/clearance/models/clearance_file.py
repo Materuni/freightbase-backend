@@ -19,6 +19,7 @@ class ClearanceFile(StatusModel):
 
     file_number = models.CharField(max_length=50, unique=True, editable=False)
     client = models.ForeignKey("directory.Client", on_delete=models.CASCADE, related_name="clearance_files")
+    description = models.TextField(blank=True)
     # Optional, SET_NULL -- matches Thosmamis's live ClearanceFile.clearance_file_type
     # exactly (null=True, blank=True, on_delete=SET_NULL), not a Freightbase invention.
     file_type = models.ForeignKey("clearance.ClearanceFileType", null=True, blank=True, on_delete=models.SET_NULL, related_name="clearance_files")

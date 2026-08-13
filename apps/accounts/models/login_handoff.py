@@ -7,7 +7,7 @@ from .user import User
 
 
 def _default_expiry():
-    return timezone.now() + timedelta(minutes=2)
+    return timezone.now() + timedelta(minutes=15)
 
 
 class LoginHandoff(TimeStampedModel):
