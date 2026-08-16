@@ -4,6 +4,20 @@
 
 ---
 
+### 2026-08-16 — CI regression fix: `withdraw_request()` silently dropped `approval_notes`
+
+**Who/what:** agent, responding to a GitHub Actions CI failure report (`apps/cash/tests/test_withdraw.py::test_creator_can_withdraw_pending_request`), not a scheduled phase pass. `withdraw_request()`/`withdraw` action were added after Phase B closed (commit `a62e634`, "Continue with improvements"), so this wasn't covered by Phase B's own gate.
+
+**Root cause:** `CashRequest.withdraw_request()` sets `self.approval_notes = reason or "Canceled by requester."` then calls `self.suspend(changed_by=withdrawn_by)`. `StatusModel.suspend()` (`apps/core/models/status.py`) calls `_set_status()`, which saves with a hardcoded `update_fields=["status", "status_changed_at", "status_changed_by"]` — `approval_notes` was never in that list, so the in-memory assignment never reached the database. `cr.refresh_from_db()` in the test read back `''`, the field's default. Not a test bug — the withdraw reason really was being discarded in production too.
+
+**Fix:** `StatusModel.suspend()` gained an optional `extra_fields=None` param (mirroring the pattern `soft_delete()` already used for `deleted_at`), passed through to `_set_status()`'s existing `extra_fields` mechanism. `withdraw_request()` now calls `self.suspend(changed_by=withdrawn_by, extra_fields=["approval_notes"])`. Backward compatible: `extra_fields` defaults to `None`, so every other `.suspend()` call in the codebase (checked — only one other call site, a bare `dest.suspend()` in `apps/branches/tests/test_transaction.py`) is unaffected.
+
+**Verification:** `apps/cash` + `apps/branches` full suites (73 tests, includes every `StatusModel` subclass that matters here) — 73 passed, 0 regressions, run against real Postgres/django-tenants (sqlite isn't viable for this schema-per-tenant setup). Did not re-run the full ~2h, 462-test suite (env doesn't support a run that long); `--collect-only` across the whole repo confirmed no import/collection breakage from the change.
+
+**Not treated as a phase reopen:** Module 8's tracker/`prd.md` status is unchanged — this is a point fix to code added after the module's phases already closed, not new phase work.
+
+---
+
 ### 2026-08-09 — Phase B (payments & bulk operations) implemented — Module 8 now complete
 
 **Who/what:** agent, same session, immediately following the re-verification finding below.
