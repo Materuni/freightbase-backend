@@ -5,13 +5,13 @@ from apps.analytics.registry import REPORT_TYPES
 
 class ReportJobSerializer(serializers.ModelSerializer):
     report_name = serializers.SerializerMethodField()
-    requested_by_username = serializers.CharField(source="requested_by.username", read_only=True)
+    requested_by_email = serializers.CharField(source="requested_by.email", read_only=True)
     file_url = serializers.SerializerMethodField()
 
     class Meta:
         model = ReportJob
         fields = ["id", "report_type", "report_name", "filters_json", "status", "file_url", "row_count",
-                  "requested_by", "requested_by_username", "error_message", "completed_at", "created_at"]
+                  "requested_by", "requested_by_email", "error_message", "completed_at", "created_at"]
         read_only_fields = ["id", "status", "file_url", "row_count", "requested_by", "error_message",
                              "completed_at", "created_at"]
 

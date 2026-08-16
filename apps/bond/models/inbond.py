@@ -14,7 +14,7 @@ class InBondFile(StatusModel):
 
     reference_number = models.CharField(max_length=50, unique=True, editable=False)
     client = models.ForeignKey("directory.Client", on_delete=models.CASCADE, related_name="bond_files")
-    trip = models.ForeignKey("operations.Trip", null=True, blank=True, on_delete=models.SET_NULL, related_name="bond_files")
+    trip = models.ForeignKey("transportation.Trip", null=True, blank=True, on_delete=models.SET_NULL, related_name="bond_files")
     bond_account = models.ForeignKey("bond.BondAccount", null=True, blank=True, on_delete=models.SET_NULL, related_name="bond_files")
 
     bl_number = models.CharField(max_length=50, blank=True)
@@ -26,6 +26,10 @@ class InBondFile(StatusModel):
     bond_inforce_amount = models.DecimalField(max_digits=16, decimal_places=2, default=0)
     location = models.CharField(max_length=10, choices=LOCATION_CHOICES, default="mikwambe")
     close_status = models.CharField(max_length=10, choices=CLOSE_STATUS, default="pending")
+    agency_fee = models.DecimalField(
+        max_digits=16, decimal_places=2, default=0,
+        help_text="Recurring per-unit fee charged each billing cycle a chassis remains uncleared.",
+    )
 
     # Cached counts, recomputed whenever a chassis unit under this file changes
     # (see ChassisUnit.save) — avoids an aggregate query on every list view.

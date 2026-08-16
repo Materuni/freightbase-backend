@@ -13,3 +13,8 @@ class PaymentViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Payment.internal.all()
+
+    def perform_destroy(self, instance):
+        invoice = instance.invoice
+        instance.delete()
+        invoice.update_status_from_payments()

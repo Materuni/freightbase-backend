@@ -10,7 +10,8 @@ from rest_framework.response import Response
 from apps.core.permissions import IsTenantMember
 from apps.directory.models import Client
 from apps.fleet.models import Vehicle
-from apps.operations.models import ClearanceFile, Trip
+from apps.transportation.models import Trip
+from apps.clearance.models import ClearanceFile
 from apps.finance.models import Invoice
 from apps.fuel.models import FuelOrder
 from apps.bond.models import InBondFile

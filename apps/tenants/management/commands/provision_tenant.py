@@ -12,6 +12,7 @@ class Command(BaseCommand):
         parser.add_argument("--domain", default="")
 
     def handle(self, *args, **options):
+        from django_tenants.utils import schema_context
         from apps.tenants.models import Tenant, Domain
 
         schema = slugify(options["schema"]).replace("-", "_")
@@ -23,6 +24,10 @@ class Command(BaseCommand):
 
         domain = options["domain"] or f"{schema.replace(chr(95), chr(45))}.localhost"
         Domain.objects.create(domain=domain, tenant=tenant, is_primary=True)
+
+        with schema_context(schema):
+            from apps.cash.models import CashSystemConfiguration
+            CashSystemConfiguration.get_or_create_default()
 
         self.stdout.write(self.style.SUCCESS(
             f"\nTenant '{tenant.name}' provisioned.\n"

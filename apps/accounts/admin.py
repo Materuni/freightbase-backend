@@ -12,5 +12,5 @@ class CustomUserAdmin(UserAdmin):
 
 @admin.register(Membership)
 class MembershipAdmin(admin.ModelAdmin):
-    list_display = ("user", "tenant", "role", "status")
-    list_filter = ("role", "status")
+    list_display = ("user", "tenant", "role", "archetype", "status")
+    list_filter = ("role", "archetype", "status")

@@ -1,0 +1,13 @@
+---
+description: Freightbase gap-closure program pointer
+alwaysApply: true
+---
+
+Freightbase is Muniko's own venture (working name Materuni), not Kezmak's or Thosma's
+— see `~/Development/codenamuniko-ai-system/MASTER_PROFILE.md` § Business Structure.
+
+Before implementation work in this repo, read `docs/gap-closure/RULES.md` in full and
+follow its module workflow: re-verify a module's documented status against actual code
+before trusting `docs/gap-closure/README.md`'s tracker — status has gone stale before
+(Module 8 cash-payment gap). Full workflow detail:
+`~/Development/codenamuniko-ai-system/cowork-skills/gap-closure-module-workflow.md`.

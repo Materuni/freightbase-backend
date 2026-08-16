@@ -1,15 +1,17 @@
 from django.db import transaction
 from rest_framework import serializers
 from apps.accounts.models import User, Membership
+from apps.accounts.utils import username_from_email
 
 
 class MemberSerializer(serializers.ModelSerializer):
-    username = serializers.CharField(source="user.username", read_only=True)
+    user_id = serializers.UUIDField(source="user.id", read_only=True)
     email = serializers.CharField(source="user.email", read_only=True)
+    display_name = serializers.CharField(source="user.display_name", read_only=True)
 
     class Meta:
         model = Membership
-        fields = ["id", "username", "email", "role", "status", "created_at"]
+        fields = ["id", "user_id", "email", "display_name", "role", "archetype", "status", "created_at"]
         read_only_fields = ["id", "created_at"]
 
 
@@ -21,14 +23,15 @@ class InviteMemberSerializer(serializers.Serializer):
     by email first checks whether an account with that email already exists:
       - if it does, this just creates a Membership for THIS tenant — no new
         account, no password needed, they sign in with what they already have.
-      - if it doesn't, the caller must also supply a username + temporary
-        password to create one (the frontend reveals these fields after a
-        first attempt comes back with needs_new_account=True).
+      - if it doesn't, the caller must also supply a temporary password to
+        create one (the frontend reveals this field after a first attempt
+        comes back with needs_new_account=True).
     """
 
     email = serializers.EmailField()
     role = serializers.ChoiceField(choices=Membership.ROLE_CHOICES, default="staff")
-    username = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     password = serializers.CharField(min_length=8, required=False, allow_blank=True, write_only=True)
 
     def validate(self, attrs):
@@ -41,14 +44,12 @@ class InviteMemberSerializer(serializers.Serializer):
             attrs["existing_user"] = existing
             return attrs
 
-        if not attrs.get("username") or not attrs.get("password"):
+        if not attrs.get("password"):
             raise serializers.ValidationError({
                 "needs_new_account": True,
                 "detail": "No Freightbase account uses this email yet. "
-                          "Provide a username and temporary password to create one.",
+                          "Provide a temporary password to create one.",
             })
-        if User.objects.filter(username=attrs["username"]).exists():
-            raise serializers.ValidationError("That username is already taken.")
         return attrs
 
     def create(self, data):
@@ -57,7 +58,12 @@ class InviteMemberSerializer(serializers.Serializer):
             if "existing_user" in data:
                 user = data["existing_user"]
             else:
-                user = User(username=data["username"], email=data["email"])
+                user = User(
+                    username=username_from_email(data["email"]),
+                    email=data["email"],
+                    first_name=data.get("first_name", ""),
+                    last_name=data.get("last_name", ""),
+                )
                 user.set_password(data["password"])
                 user.save()
             m = Membership.objects.create(user=user, tenant=tenant, role=data["role"], status="active")

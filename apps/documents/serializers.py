@@ -4,7 +4,7 @@ from apps.documents.models import Document
 
 
 class DocumentSerializer(serializers.ModelSerializer):
-    uploaded_by_username = serializers.CharField(source="uploaded_by.username", read_only=True)
+    uploaded_by_email = serializers.CharField(source="uploaded_by.email", read_only=True)
     file_size_display = serializers.SerializerMethodField()
     file_url = serializers.SerializerMethodField()
     model_name = serializers.CharField(source="content_type.model", read_only=True)
@@ -13,7 +13,7 @@ class DocumentSerializer(serializers.ModelSerializer):
         model = Document
         fields = ["id", "file", "file_url", "original_filename", "file_size", "file_size_display",
                   "mime_type", "document_type", "description", "model_name", "object_id",
-                  "uploaded_by", "uploaded_by_username", "status", "created_at", "updated_at"]
+                  "uploaded_by", "uploaded_by_email", "status", "created_at", "updated_at"]
         read_only_fields = ["id", "file_url", "original_filename", "file_size", "file_size_display",
                              "mime_type", "model_name", "uploaded_by", "status", "created_at", "updated_at"]
 
@@ -30,7 +30,7 @@ class DocumentSerializer(serializers.ModelSerializer):
 class DocumentUploadSerializer(serializers.ModelSerializer):
     """Accepts a plain (app_label, model_name) pair instead of requiring the
     caller to know a numeric content_type id — the frontend already knows
-    the resource type (e.g. 'operations', 'clearancefile') it's attaching to."""
+    the resource type (e.g. 'clearance', 'clearancefile') it's attaching to."""
 
     app_label = serializers.CharField(write_only=True)
     model_name = serializers.CharField(write_only=True)

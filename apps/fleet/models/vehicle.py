@@ -21,3 +21,6 @@ class Vehicle(StatusModel):
 
     def __str__(self):
         return f"{self.name} ({self.plate_number})"
+
+    def is_available_for_trip(self):
+        return self.operational_status == "available" and self.is_active

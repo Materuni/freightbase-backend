@@ -28,6 +28,7 @@ SHARED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
     "django_filters",
     "drf_spectacular",
@@ -40,9 +41,12 @@ SHARED_APPS = [
 # Domain apps are ported into here in Phase 2 (transportation, clearance,
 # finance, fuel, bond, ...). Each becomes a per-tenant app.
 TENANT_APPS = [
+    "apps.branches",
+    "apps.departments",
     "apps.directory",
     "apps.fleet",
-    "apps.operations",
+    "apps.transportation",
+    "apps.clearance",
     "apps.finance",
     "apps.fuel",
     "apps.notifications",
@@ -77,6 +81,24 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["json"]
 
 AUTH_USER_MODEL = "accounts.User"
+
+# Was entirely unset before Module 1 Phase D — Django defaults
+# AUTH_PASSWORD_VALIDATORS to [], so every validate_password() call anywhere
+# in the project (registration, change-password, password-reset-confirm)
+# was silently a no-op. Phase D's ChangePasswordView/PasswordResetConfirmView
+# both call validate_password() expecting it to actually reject weak
+# passwords, so this needed to be real, not just those two call sites.
+AUTHENTICATION_BACKENDS = [
+    "apps.accounts.backends.EmailBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework_simplejwt.authentication.JWTAuthentication"],

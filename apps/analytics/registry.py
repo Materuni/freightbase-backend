@@ -34,7 +34,7 @@ def _vehicles(filters):
 
 
 def _trips(filters):
-    from apps.operations.models import Trip
+    from apps.transportation.models import Trip
     qs = _apply(Trip.objects.select_related("client"), filters, date_field="departure_date", status_field="trip_status")
     headers = ["Reference", "Client", "Origin", "Destination", "Direction", "Departure date", "Trip status"]
     rows = [[t.reference, t.client.name, t.origin, t.destination, t.direction, t.departure_date, t.trip_status] for t in qs]
@@ -42,14 +42,14 @@ def _trips(filters):
 
 
 def _clearance_files(filters):
-    from apps.operations.models import ClearanceFile
+    from apps.clearance.models import ClearanceFile
     qs = _apply(
-        ClearanceFile.objects.select_related("client", "workflow_type", "current_stage"),
+        ClearanceFile.objects.select_related("client", "file_type", "workflow_type", "current_stage"),
         filters, date_field="opened_date", status_field="file_status",
     )
     headers = ["File #", "Client", "Type", "Priority", "File status", "Workflow", "Current stage"]
     rows = [
-        [f.file_number, f.client.name, f.file_type, f.priority, f.file_status,
+        [f.file_number, f.client.name, f.file_type.name if f.file_type else "", f.priority, f.file_status,
          f.workflow_type.name if f.workflow_type else "", f.current_stage.name if f.current_stage else ""]
         for f in qs
     ]
@@ -74,7 +74,7 @@ def _cash_requests(filters):
     headers = ["Request #", "Requested by", "Description", "Amount requested", "Amount approved",
                "Amount paid", "Approval status", "Payment status"]
     rows = [
-        [c.request_number, c.requested_by.username, c.description, c.amount_requested,
+        [c.request_number, c.requested_by.email, c.description, c.amount_requested,
          c.amount_approved, c.amount_paid, c.approval_status, c.payment_status]
         for c in qs
     ]
@@ -115,17 +115,20 @@ REPORT_TYPES = {
                             {"value": "on_trip", "label": "On Trip"}, {"value": "maintenance", "label": "Maintenance"},
                             {"value": "out_of_service", "label": "Out of Service"}],
     }),
-    "operations.trips": ("Trips", _trips, {
+    "transportation.trips": ("Trips", _trips, {
         "has_date_filter": True,
         "status_options": [{"value": "planned", "label": "Planned"}, {"value": "assigned", "label": "Assigned"},
                             {"value": "in_transit", "label": "In Transit"}, {"value": "delivered", "label": "Delivered"},
                             {"value": "completed", "label": "Completed"}, {"value": "cancelled", "label": "Cancelled"}],
     }),
-    "operations.clearance_files": ("Clearance files", _clearance_files, {
+    "clearance.clearance_files": ("Clearance files", _clearance_files, {
         "has_date_filter": True,
-        "status_options": [{"value": "opened", "label": "Opened"}, {"value": "assigned", "label": "Assigned"},
-                            {"value": "submitted", "label": "Submitted"}, {"value": "pending", "label": "Pending"},
-                            {"value": "under_finance", "label": "Under Finance"}, {"value": "closed", "label": "Closed"}],
+        "status_options": [{"value": "Opened", "label": "Opened"}, {"value": "Not Assigned", "label": "Not Assigned"},
+                            {"value": "Sent", "label": "Sent"}, {"value": "Assigned", "label": "Assigned"},
+                            {"value": "Submitted", "label": "Submitted"}, {"value": "Pending", "label": "Pending"},
+                            {"value": "Pending_under_finance", "label": "Pending under Finance"},
+                            {"value": "Pending_under_md", "label": "Pending under MD"},
+                            {"value": "Closed", "label": "Closed"}],
     }),
     "finance.invoices": ("Invoices", _invoices, {
         "has_date_filter": True,

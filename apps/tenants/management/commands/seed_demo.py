@@ -27,12 +27,15 @@ class Command(BaseCommand):
         from apps.accounts.models import Membership
         from apps.directory.models import Client
         from apps.fleet.models import Vehicle, Driver
-        from apps.operations.models import (
-            ClearanceFile, Trip, ClearanceWorkflowType, ClearanceStage, ClearanceStatusEvent,
+        from apps.transportation.models import Trip
+        from apps.clearance.models import (
+            ClearanceFile, ClearanceWorkflowType, ClearanceStage, ClearanceStatusEvent,
+            ClearanceFileType, ClearanceSubFileType,
         )
         from apps.finance.models import Invoice, Payment
         from apps.fuel.models import FuelProvider, FuelStation, FuelOrder
         from apps.bond.models import BondAccount, InBondFile, ChassisUnit, ExBondFile, BondExtension
+        from apps.branches.models import Branch, BranchAuthorization
         from apps.cash.models import RequestCategory, ServiceProvider, ShippingLine, CashRequest, ContainerDeposit
         from apps.letters.models import Organization, Address, LetterCategory, Letter
         from apps.notifications.services import notify
@@ -46,9 +49,11 @@ class Command(BaseCommand):
             for M in (
                 ChassisUnit, ExBondFile, BondExtension, InBondFile, BondAccount,
                 ContainerDeposit, CashRequest, ShippingLine, ServiceProvider, RequestCategory,
+                BranchAuthorization, Branch,
                 Letter, Address, LetterCategory, Organization,
                 ClearanceStatusEvent, Payment, Invoice, FuelOrder, FuelStation, FuelProvider,
-                Trip, ClearanceFile, ClearanceStage, ClearanceWorkflowType, Driver, Vehicle, Client,
+                Trip, ClearanceFile, ClearanceSubFileType, ClearanceFileType,
+                ClearanceStage, ClearanceWorkflowType, Driver, Vehicle, Client,
             ):
                 M.all_objects.all().delete() if hasattr(M, "all_objects") else M.objects.all().delete()
 
@@ -78,19 +83,22 @@ class Command(BaseCommand):
                    phone=f"+2556{random.randint(10,99)}{random.randint(100000,999999)}")
                    for n in ["Juma Ali", "Neema Said", "Baraka John", "Fatuma Musa", "Emmanuel Paul", "Grace Kimaro"]]
 
-        cf_types = ["import", "export", "exbond", "transit", "bond"]
-        cf_status = ["opened", "assigned", "submitted", "pending", "under_finance", "closed"]
+        cf_types = [ClearanceFileType.objects.create(name=n) for n in
+                    ["Import", "Export", "Ex-bond", "Transit", "Bond"]]
+        cf_status = [
+            "Opened", "Assigned", "Submitted", "Pending", "Pending_under_finance", "Closed",
+        ]
         clearance_files = []
         for i in range(28):
             clearance_files.append(ClearanceFile.objects.create(
-                file_number=f"CF-{2026}{i+1:03d}", client=random.choice(clients),
+                client=random.choice(clients),
                 file_type=random.choice(cf_types), bl_number=f"BL{random.randint(100000,999999)}",
                 origin=random.choice(["Dar Port", "Mombasa", "Durban"]), destination=random.choice(cities),
                 priority=random.choice(["standard", "standard", "high", "urgent"]),
                 file_status=random.choice(cf_status), opened_date=dt(random.randint(0, 175)),
             ))
 
-        tr_status = ["planned", "assigned", "in_transit", "delivered", "completed", "completed", "cancelled"]
+        tr_status = ["planned", "in_transit", "delivered", "returning", "completed", "completed", "cancelled"]
         trips = []
         for i in range(46):
             dep = dt(random.randint(0, 175))
@@ -99,7 +107,7 @@ class Command(BaseCommand):
                 vehicle=random.choice(vehicles), driver=random.choice(drivers),
                 origin=random.choice(["Dar Port", "Dar es Salaam", "Arusha"]),
                 destination=random.choice(["Lusaka", "Lubumbashi", "Kigali", "Mwanza", "Mbeya"]),
-                direction=random.choice(["import", "export", "domestic"]),
+                direction=random.choice(["go", "return"]),
                 departure_date=dep, expected_return_date=dep + timedelta(days=random.randint(3, 14)),
                 trip_status=random.choice(tr_status),
                 quotation_amount=Decimal(random.randint(15, 90)) * 100000, currency="TZS",
@@ -151,13 +159,24 @@ class Command(BaseCommand):
 
         notes_pool = ["Documents verified", "Awaiting client paperwork", "Duty assessed and paid",
                       "Cleared for release", "Escalated to supervisor", "Query raised with customs"]
-        for f in [x for x in clearance_files if x.file_status in ("assigned", "submitted", "pending", "under_finance")][:14]:
-            wt = wt_import if f.file_type == "import" else wt_export
+        for f in [x for x in clearance_files if x.file_status in ("Assigned", "Submitted", "Pending", "Pending_under_finance")][:14]:
+            wt = wt_import if f.file_type.name == "Import" else wt_export
             f.start_workflow(wt, owner)
             for _ in range(random.randint(0, wt.stages.count() - 1)):
                 if f.current_stage is None:
                     break
                 f.advance_stage(owner, notes=random.choice(notes_pool))
+
+        from apps.clearance.models import ClearanceStatusCatalog, ClearanceOperationalStatusEvent
+        catalog = list(ClearanceStatusCatalog.internal.all())
+        for f in clearance_files[:18]:
+            if not catalog:
+                break
+            ClearanceOperationalStatusEvent.objects.create(
+                file=f,
+                status=random.choice(catalog),
+                changed_by=owner,
+            )
 
         # ── Bond ─────────────────────────────────────────────────────────
         bond_accounts = [BondAccount.objects.create(
@@ -191,6 +210,13 @@ class Command(BaseCommand):
                     inbond_file=ibf, pad_number=f"PAD{random.randint(1000,9999)}",
                     number_of_units=ibf.number_of_units, released_date=dt(random.randint(1, 30)))
 
+        # ── Branches ─────────────────────────────────────────────────────
+        head_office = Branch.objects.create(
+            name="Head Office", branch_code="HQ", is_head_office=True, manager=owner,
+            balance_tzs=Decimal("20000000"), balance_usd=Decimal("5000"),
+        )
+        BranchAuthorization.objects.create(branch=head_office, user=owner)
+
         # ── Cash ─────────────────────────────────────────────────────────
         cash_categories = [RequestCategory.objects.create(name=n) for n in
                            ["Fuel", "Tolls", "Repairs", "Office Supplies", "Port Charges"]]
@@ -201,16 +227,20 @@ class Command(BaseCommand):
         for i in range(25):
             amt = Decimal(random.randint(2, 50)) * 10000
             st = random.choice(["pending", "approved", "approved", "rejected"])
+            pm = random.choice(["cash", "bank", "mobile"])
             cr = CashRequest.objects.create(
                 description=random.choice(["Fuel for trip", "Vehicle repair", "Port handling fee", "Toll charges", "Office supplies"]),
                 category=random.choice(cash_categories), service_provider=random.choice(cash_providers),
                 currency="TZS", amount_requested=amt, urgency=random.choice(["normal", "normal", "urgent"]),
-                preferred_payment_method=random.choice(["cash", "bank", "mobile"]), requested_by=owner,
+                preferred_payment_method=pm, requested_by=owner,
             )
             if st == "approved":
                 cr.approve(owner, amount=amt)
-                if random.random() < 0.7:
-                    cr.record_payment(amt if random.random() < 0.6 else amt / 2)
+                if random.random() < 0.7 and head_office.has_sufficient_balance("TZS", amt):
+                    cr.process_payment(
+                        processed_by=owner, branch=head_office, payment_method=pm,
+                        amount=amt if random.random() < 0.6 else amt / 2,
+                    )
             elif st == "rejected":
                 cr.reject(owner, notes="Not within budget")
 

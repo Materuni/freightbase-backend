@@ -1,9 +1,26 @@
 from rest_framework.routers import DefaultRouter
+from apps.finance.views.advance_salary import AdvanceSalaryRequestViewSet
+from apps.finance.views.deduction_payment import DeductionPaymentViewSet
+from apps.finance.views.fine import FineViewSet
 from apps.finance.views.invoices import InvoiceViewSet
+from apps.finance.views.invoice_line_item import InvoiceLineItemViewSet
+from apps.finance.views.leave_request import LeaveRequestViewSet
+from apps.finance.views.loan import LoanViewSet
+from apps.finance.views.loan_payment import LoanPaymentViewSet
 from apps.finance.views.payments import PaymentViewSet
+from apps.finance.views.salary import SalaryViewSet, SalaryBulkPaymentBatchViewSet
 
 app_name = "finance"
 router = DefaultRouter()
 router.register("invoices", InvoiceViewSet, basename="invoice")
+router.register("invoice-line-items", InvoiceLineItemViewSet, basename="invoice-line-item")
 router.register("payments", PaymentViewSet, basename="payment")
+router.register("salaries", SalaryViewSet, basename="salary")
+router.register("salary-bulk-payment-batches", SalaryBulkPaymentBatchViewSet, basename="salary-bulk-payment-batch")
+router.register("loans", LoanViewSet, basename="loan")
+router.register("loan-payments", LoanPaymentViewSet, basename="loan-payment")
+router.register("fines", FineViewSet, basename="fine")
+router.register("advance-salary-requests", AdvanceSalaryRequestViewSet, basename="advance-salary-request")
+router.register("deduction-payments", DeductionPaymentViewSet, basename="deduction-payment")
+router.register("leave-requests", LeaveRequestViewSet, basename="leave-request")
 urlpatterns = router.urls

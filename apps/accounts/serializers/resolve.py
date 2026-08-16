@@ -8,13 +8,13 @@ class ResolveWorkspaceSerializer(serializers.Serializer):
     runs on the public schema) and list every active workspace this user
     belongs to, each with a one-time code to complete sign-in there."""
 
-    username = serializers.CharField()
+    email = serializers.EmailField()
     password = serializers.CharField(write_only=True)
 
     def validate(self, attrs):
-        user = authenticate(username=attrs["username"], password=attrs["password"])
+        user = authenticate(username=attrs["email"], password=attrs["password"])
         if user is None:
-            raise serializers.ValidationError("Invalid username or password.")
+            raise serializers.ValidationError("Invalid email or password.")
         attrs["user"] = user
         return attrs
 

@@ -18,9 +18,12 @@ urlpatterns = [
     # tenant members can't log in here since those flags aren't set for them.
     path("admin/", admin.site.urls),
     path("api/v1/auth/", include("apps.accounts.urls")),
+    path("api/v1/", include("apps.branches.urls")),
+    path("api/v1/", include("apps.departments.urls")),
     path("api/v1/", include("apps.directory.urls")),
     path("api/v1/", include("apps.fleet.urls")),
-    path("api/v1/", include("apps.operations.urls")),
+    path("api/v1/", include("apps.transportation.urls")),
+    path("api/v1/", include("apps.clearance.urls")),
     path("api/v1/", include("apps.finance.urls")),
     path("api/v1/", include("apps.fuel.urls")),
     path("api/v1/", include("apps.analytics.urls")),
