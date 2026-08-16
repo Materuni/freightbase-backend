@@ -13,40 +13,59 @@ Fuel checkpoint integration (carryover attribution on start, the fuel
 completion gate on complete) is now built -- Module 6 Phase D's checkpoint
 half, chunk 2 of 3. See docs/gap-closure/modules/06-fuel-management/rules.md.
 """
+from django.db import models
 from django.utils import timezone
 
 from apps.transportation.models import TruckAssignment
 
 
+def _vehicle_still_active(vehicle, exclude_pk):
+    if not vehicle:
+        return False
+    return TruckAssignment.objects.filter(
+        assignment_status__in=TruckAssignment.ACTIVE_STATUSES,
+    ).exclude(pk=exclude_pk).filter(
+        models.Q(vehicle=vehicle) | models.Q(trailer=vehicle),
+    ).exists()
+
+
+def _apply_vehicle_status(vehicle, assignment, target):
+    """Set or release one vehicle/trailer based on assignment status."""
+    if not vehicle:
+        return
+
+    if target:
+        if vehicle.operational_status != target:
+            vehicle.operational_status = target
+            vehicle.save(update_fields=["operational_status", "updated_at"])
+        return
+
+    if not _vehicle_still_active(vehicle, assignment.pk) and vehicle.operational_status in ("assigned", "on_trip"):
+        vehicle.operational_status = "available"
+        vehicle.save(update_fields=["operational_status", "updated_at"])
+
+
 def sync_vehicle_and_driver_status(assignment):
-    """Cascade one assignment's status onto its vehicle/driver. Mirrors
-    Thosmamis's post_save signal, including the "does this vehicle/driver
-    have another active assignment" check before reverting to available."""
+    """Cascade one assignment's status onto its horse, optional trailer, and driver."""
     vehicle = assignment.vehicle
+    trailer = assignment.trailer
     driver = assignment.driver
 
     if assignment.assignment_status == "assigned":
         target = "assigned"
     elif assignment.assignment_status in ("in_transit", "delivered"):
         target = "on_trip"
-    else:  # returned, released, cancelled
+    else:
         target = None
 
+    _apply_vehicle_status(vehicle, assignment, target)
+    _apply_vehicle_status(trailer, assignment, target)
+
     if target:
-        if vehicle.operational_status != target:
-            vehicle.operational_status = target
-            vehicle.save(update_fields=["operational_status", "updated_at"])
         if driver.driver_status != target:
             driver.driver_status = target
             driver.save(update_fields=["driver_status", "updated_at"])
         return
-
-    vehicle_still_active = TruckAssignment.objects.filter(
-        vehicle=vehicle, assignment_status__in=TruckAssignment.ACTIVE_STATUSES,
-    ).exclude(pk=assignment.pk).exists()
-    if not vehicle_still_active and vehicle.operational_status in ("assigned", "on_trip"):
-        vehicle.operational_status = "available"
-        vehicle.save(update_fields=["operational_status", "updated_at"])
 
     driver_still_active = TruckAssignment.objects.filter(
         driver=driver, assignment_status__in=TruckAssignment.ACTIVE_STATUSES,
@@ -56,14 +75,26 @@ def sync_vehicle_and_driver_status(assignment):
         driver.save(update_fields=["driver_status", "updated_at"])
 
 
-def create_assignment(trip, vehicle, driver, quotation_amount=0):
+def create_assignment(trip, vehicle, driver, quotation_amount=0, trailer=None, **extra):
     if not vehicle.is_available_for_trip():
         raise ValueError(f"Vehicle {vehicle} is not available for a new trip assignment.")
     if not driver.is_available_for_trip():
         raise ValueError(f"Driver {driver} is not available for a new trip assignment.")
+    if trailer:
+        if trailer.vehicle_type != "trailer":
+            raise ValueError(f"Vehicle {trailer} is not a trailer.")
+        if not trailer.is_available_for_trip():
+            raise ValueError(f"Trailer {trailer} is not available for a new trip assignment.")
+
+    allowed = {
+        "cargo_type", "cargo_weight", "rate_per_tonne", "cargo_description",
+        "container_type", "container_number", "special_instructions",
+    }
+    fields = {k: v for k, v in extra.items() if k in allowed}
 
     assignment = TruckAssignment.objects.create(
-        trip=trip, vehicle=vehicle, driver=driver, quotation_amount=quotation_amount,
+        trip=trip, vehicle=vehicle, driver=driver, trailer=trailer,
+        quotation_amount=quotation_amount, **fields,
     )
     sync_vehicle_and_driver_status(assignment)
     return assignment

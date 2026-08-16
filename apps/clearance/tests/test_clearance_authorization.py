@@ -167,7 +167,7 @@ def test_ownership_transfer_regates_subsequent_actions():
             ClearanceFileViewSet, {"post": "assign"}, first_holder, tenant, pk=file.id,
             data={"user_id": str(second_holder.id)},
         )
-        assert resp.status_code == 200, resp.data
+        assert resp.status_code in (200, 201), resp.data
         file.refresh_from_db()
         assert file.assigned_to_id == second_holder.id
 

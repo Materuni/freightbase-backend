@@ -85,7 +85,9 @@ class Command(BaseCommand):
 
         cf_types = [ClearanceFileType.objects.create(name=n) for n in
                     ["Import", "Export", "Ex-bond", "Transit", "Bond"]]
-        cf_status = ["opened", "assigned", "submitted", "pending", "under_finance", "closed"]
+        cf_status = [
+            "Opened", "Assigned", "Submitted", "Pending", "Pending_under_finance", "Closed",
+        ]
         clearance_files = []
         for i in range(28):
             clearance_files.append(ClearanceFile.objects.create(
@@ -157,13 +159,24 @@ class Command(BaseCommand):
 
         notes_pool = ["Documents verified", "Awaiting client paperwork", "Duty assessed and paid",
                       "Cleared for release", "Escalated to supervisor", "Query raised with customs"]
-        for f in [x for x in clearance_files if x.file_status in ("assigned", "submitted", "pending", "under_finance")][:14]:
+        for f in [x for x in clearance_files if x.file_status in ("Assigned", "Submitted", "Pending", "Pending_under_finance")][:14]:
             wt = wt_import if f.file_type.name == "Import" else wt_export
             f.start_workflow(wt, owner)
             for _ in range(random.randint(0, wt.stages.count() - 1)):
                 if f.current_stage is None:
                     break
                 f.advance_stage(owner, notes=random.choice(notes_pool))
+
+        from apps.clearance.models import ClearanceStatusCatalog, ClearanceOperationalStatusEvent
+        catalog = list(ClearanceStatusCatalog.internal.all())
+        for f in clearance_files[:18]:
+            if not catalog:
+                break
+            ClearanceOperationalStatusEvent.objects.create(
+                file=f,
+                status=random.choice(catalog),
+                changed_by=owner,
+            )
 
         # ── Bond ─────────────────────────────────────────────────────────
         bond_accounts = [BondAccount.objects.create(

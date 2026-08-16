@@ -121,14 +121,14 @@ def test_clearance_status_breakdown_grouped_by_file_status():
     owner = make_user("c360_owner4", tenant, role="owner")
     with schema_context(tenant.schema_name):
         client = Client.objects.create(name="Acme Ltd")
-        ClearanceFile.objects.create(client=client, currency="TZS", file_status="opened")
-        ClearanceFile.objects.create(client=client, currency="TZS", file_status="opened")
-        ClearanceFile.objects.create(client=client, currency="TZS", file_status="closed")
+        ClearanceFile.objects.create(client=client, currency="TZS", file_status="Opened")
+        ClearanceFile.objects.create(client=client, currency="TZS", file_status="Opened")
+        ClearanceFile.objects.create(client=client, currency="TZS", file_status="Closed")
 
         resp = call_overview(owner, tenant, client)
         breakdown = resp.data["files"]["status_breakdown"]
-        assert breakdown["opened"] == 2
-        assert breakdown["closed"] == 1
+        assert breakdown["Opened"] == 2
+        assert breakdown["Closed"] == 1
 
 
 def test_invoices_split_outstanding_vs_paid_or_cancelled():

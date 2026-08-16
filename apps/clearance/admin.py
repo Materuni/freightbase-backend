@@ -2,6 +2,7 @@ from django.contrib import admin
 from apps.clearance.models import (
     ClearanceFile, ClearanceWorkflowType, ClearanceStage, ClearanceStatusEvent,
     ClearanceFileType, ClearanceSubFileType, ClearanceFileCreationDocument,
+    ClearanceStatusCatalog, ClearanceOperationalStatusEvent, FileTransfer,
 )
 
 @admin.register(ClearanceFile)
@@ -41,6 +42,21 @@ class ClearanceStageAdmin(admin.ModelAdmin):
 @admin.register(ClearanceStatusEvent)
 class ClearanceStatusEventAdmin(admin.ModelAdmin):
     list_display = ("file", "stage", "changed_by", "created_at")
+
+
+@admin.register(ClearanceStatusCatalog)
+class ClearanceStatusCatalogAdmin(admin.ModelAdmin):
+    list_display = ("name", "department_type", "status")
+
+
+@admin.register(ClearanceOperationalStatusEvent)
+class ClearanceOperationalStatusEventAdmin(admin.ModelAdmin):
+    list_display = ("file", "status", "changed_by", "created_at")
+
+
+@admin.register(FileTransfer)
+class FileTransferAdmin(admin.ModelAdmin):
+    list_display = ("file", "transfer_type", "from_user", "to_user", "created_at")
 
 
 @admin.register(ClearanceFileCreationDocument)

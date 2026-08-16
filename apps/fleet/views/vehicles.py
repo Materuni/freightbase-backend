@@ -23,5 +23,9 @@ class VehicleViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     @action(detail=False, methods=["get"])
     def available(self, request):
         queryset = self.get_queryset().filter(operational_status="available", status="active")
+        vehicle_types = request.query_params.get("vehicle_type")
+        if vehicle_types:
+            types = [t.strip() for t in vehicle_types.split(",") if t.strip()]
+            queryset = queryset.filter(vehicle_type__in=types)
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)

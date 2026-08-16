@@ -20,12 +20,40 @@ class TruckAssignment(TimeStampedModel):
         ("released", "Released"),
         ("cancelled", "Cancelled"),
     ]
+    CARGO_TYPE = [("loose", "Loose"), ("container", "Container")]
+    CONTAINER_TYPE = [
+        ("20ft", "20ft"),
+        ("40ft", "40ft"),
+        ("20ft_hc", "20ft High Cube"),
+        ("40ft_hc", "40ft High Cube"),
+    ]
 
     trip = models.ForeignKey("transportation.Trip", on_delete=models.CASCADE, related_name="truck_assignments")
-    vehicle = models.ForeignKey("fleet.Vehicle", on_delete=models.PROTECT, related_name="trip_assignments")
+    vehicle = models.ForeignKey(
+        "fleet.Vehicle", on_delete=models.PROTECT, related_name="trip_assignments",
+        help_text="Horse/tractor (power unit) for this assignment.",
+    )
+    trailer = models.ForeignKey(
+        "fleet.Vehicle", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="trailer_trip_assignments",
+        help_text="Optional trailer paired with the horse to form the truck unit.",
+    )
     driver = models.ForeignKey("fleet.Driver", on_delete=models.PROTECT, related_name="trip_assignments")
     assignment_status = models.CharField(max_length=20, choices=ASSIGNMENT_STATUS, default="assigned")
     quotation_amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    cargo_type = models.CharField(max_length=20, choices=CARGO_TYPE, default="loose")
+    cargo_weight = models.DecimalField(
+        max_digits=10, decimal_places=3, null=True, blank=True,
+        help_text="Cargo weight in tonnes (loose cargo).",
+    )
+    rate_per_tonne = models.DecimalField(
+        max_digits=14, decimal_places=2, null=True, blank=True,
+        help_text="Rate per tonne for loose cargo quotation calculation.",
+    )
+    cargo_description = models.TextField(blank=True)
+    container_type = models.CharField(max_length=20, choices=CONTAINER_TYPE, blank=True)
+    container_number = models.CharField(max_length=50, blank=True)
+    special_instructions = models.TextField(blank=True)
     departure_time = models.DateTimeField(null=True, blank=True)
     arrival_time = models.DateTimeField(null=True, blank=True)
     return_time = models.DateTimeField(null=True, blank=True)
@@ -37,12 +65,21 @@ class TruckAssignment(TimeStampedModel):
         indexes = [
             models.Index(fields=["trip"]),
             models.Index(fields=["vehicle"]),
+            models.Index(fields=["trailer"]),
             models.Index(fields=["driver"]),
             models.Index(fields=["assignment_status"]),
         ]
 
     def __str__(self):
-        return f"{self.trip.reference} - {self.vehicle.plate_number} ({self.driver.full_name})"
+        unit = self.vehicle.plate_number
+        if self.trailer_id:
+            unit = f"{unit} + {self.trailer.plate_number}"
+        return f"{self.trip.reference} - {unit} ({self.driver.full_name})"
+
+    def get_truck_unit_display(self):
+        if self.trailer_id:
+            return f"{self.vehicle.plate_number} + {self.trailer.plate_number}"
+        return self.vehicle.plate_number
 
     def compute_from_orders_liters(self):
         """ISSUED fuel order liters allocated directly to this assignment.

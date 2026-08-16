@@ -1,5 +1,6 @@
 from datetime import date
 
+from django.conf import settings
 from django.db import models, transaction, IntegrityError
 
 from apps.core.models import StatusModel
@@ -11,6 +12,7 @@ class Trip(StatusModel):
                    ("returning", "Returning"), ("completed", "Completed"), ("cancelled", "Cancelled")]
     DIRECTION = [("go", "Go"), ("return", "Return")]
     CURRENCY = [("TZS", "Tanzanian Shilling"), ("USD", "US Dollar"), ("ZMW", "Zambian Kwacha")]
+    QUOTATION_MODE = [("manual", "Manual"), ("auto", "Auto")]
 
     reference = models.CharField(max_length=50, unique=True, blank=True)
     client = models.ForeignKey("directory.Client", on_delete=models.CASCADE, related_name="trips")
@@ -25,6 +27,31 @@ class Trip(StatusModel):
     trip_status = models.CharField(max_length=20, choices=TRIP_STATUS, default="planned")
     quotation_amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     currency = models.CharField(max_length=3, choices=CURRENCY, default="TZS")
+    quotation_mode = models.CharField(max_length=10, choices=QUOTATION_MODE, default="manual")
+    total_quotation = models.DecimalField(
+        max_digits=14, decimal_places=2, null=True, blank=True,
+        help_text="Total trip quotation when quotation_mode is auto (split equally across trucks).",
+    )
+    advance_payment_percentage = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+        help_text="Optional advance payment percentage (0–100).",
+    )
+    fx_rates = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Multipliers to trip currency: amount_in_currency * rate = amount_in_trip_currency. "
+            "Example for USD trips: {'USD': 1.0, 'TZS': 0.0004} (1 USD = 2500 TZS)."
+        ),
+    )
+    fx_rates_updated_at = models.DateTimeField(null=True, blank=True)
+    fx_rates_updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="trip_fx_rates_updated",
+    )
     description = models.TextField(blank=True, help_text="General trip description.")
     cancellation_reason = models.TextField(blank=True)
     special_instructions = models.TextField(

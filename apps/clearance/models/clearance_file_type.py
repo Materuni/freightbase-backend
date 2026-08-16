@@ -22,6 +22,14 @@ class ClearanceFileType(StatusModel):
     obvious default for a file created with this type."""
 
     name = models.CharField(max_length=100)
+    skip_operations_stage = models.BooleanField(
+        default=False,
+        help_text="If true, Declaration HOD routes directly to Finance (Operations is skipped).",
+    )
+    direct_to_finance_from_declaration = models.BooleanField(
+        default=False,
+        help_text="If true, after Declaration the next lane is Finance.",
+    )
     default_workflow_type = models.ForeignKey(
         "clearance.ClearanceWorkflowType", null=True, blank=True,
         on_delete=models.SET_NULL, related_name="+",

@@ -5,12 +5,13 @@ from apps.accounts.utils import username_from_email
 
 
 class MemberSerializer(serializers.ModelSerializer):
+    user_id = serializers.UUIDField(source="user.id", read_only=True)
     email = serializers.CharField(source="user.email", read_only=True)
     display_name = serializers.CharField(source="user.display_name", read_only=True)
 
     class Meta:
         model = Membership
-        fields = ["id", "email", "display_name", "role", "archetype", "status", "created_at"]
+        fields = ["id", "user_id", "email", "display_name", "role", "archetype", "status", "created_at"]
         read_only_fields = ["id", "created_at"]
 
 

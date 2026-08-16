@@ -123,9 +123,12 @@ REPORT_TYPES = {
     }),
     "clearance.clearance_files": ("Clearance files", _clearance_files, {
         "has_date_filter": True,
-        "status_options": [{"value": "opened", "label": "Opened"}, {"value": "assigned", "label": "Assigned"},
-                            {"value": "submitted", "label": "Submitted"}, {"value": "pending", "label": "Pending"},
-                            {"value": "under_finance", "label": "Under Finance"}, {"value": "closed", "label": "Closed"}],
+        "status_options": [{"value": "Opened", "label": "Opened"}, {"value": "Not Assigned", "label": "Not Assigned"},
+                            {"value": "Sent", "label": "Sent"}, {"value": "Assigned", "label": "Assigned"},
+                            {"value": "Submitted", "label": "Submitted"}, {"value": "Pending", "label": "Pending"},
+                            {"value": "Pending_under_finance", "label": "Pending under Finance"},
+                            {"value": "Pending_under_md", "label": "Pending under MD"},
+                            {"value": "Closed", "label": "Closed"}],
     }),
     "finance.invoices": ("Invoices", _invoices, {
         "has_date_filter": True,

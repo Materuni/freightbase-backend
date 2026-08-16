@@ -121,17 +121,26 @@ class TruckAssignmentViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     filterset_fields = ["trip", "assignment_status"]
 
     def get_queryset(self):
-        return TruckAssignment.objects.select_related("trip", "vehicle", "driver")
+        return TruckAssignment.objects.select_related("trip", "vehicle", "trailer", "driver")
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         try:
             assignment = trip_lifecycle.create_assignment(
-                trip=serializer.validated_data["trip"],
-                vehicle=serializer.validated_data["vehicle"],
-                driver=serializer.validated_data["driver"],
-                quotation_amount=serializer.validated_data.get("quotation_amount", 0),
+                trip=data["trip"],
+                vehicle=data["vehicle"],
+                driver=data["driver"],
+                quotation_amount=data.get("quotation_amount", 0),
+                trailer=data.get("trailer"),
+                cargo_type=data.get("cargo_type", "loose"),
+                cargo_weight=data.get("cargo_weight"),
+                rate_per_tonne=data.get("rate_per_tonne"),
+                cargo_description=data.get("cargo_description", ""),
+                container_type=data.get("container_type", ""),
+                container_number=data.get("container_number", ""),
+                special_instructions=data.get("special_instructions", ""),
             )
         except ValueError as e:
             return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
@@ -142,3 +151,11 @@ class TruckAssignmentViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         instance.save(update_fields=["assignment_status", "updated_at"])
         trip_lifecycle.sync_vehicle_and_driver_status(instance)
         instance.delete()
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        old_trailer = instance.trailer
+        assignment = serializer.save()
+        trip_lifecycle.sync_vehicle_and_driver_status(assignment)
+        if old_trailer and old_trailer.pk != (assignment.trailer_id or None):
+            trip_lifecycle._apply_vehicle_status(old_trailer, assignment, None)

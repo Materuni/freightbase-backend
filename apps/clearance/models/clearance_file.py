@@ -14,8 +14,19 @@ class ClearanceFile(StatusModel):
                           ("transit", "Transit"), ("bond", "Bond")]
     CURRENCY = [("TZS", "Tanzanian Shilling"), ("USD", "US Dollar"), ("ZMW", "Zambian Kwacha")]
     PRIORITY = [("standard", "Standard"), ("high", "High"), ("urgent", "Urgent")]
-    FILE_STATUS = [("opened", "Opened"), ("assigned", "Assigned"), ("submitted", "Submitted"),
-                   ("pending", "Pending"), ("under_finance", "Under Finance"), ("closed", "Closed")]
+    # Workflow / transfer state — matches Thosmamis FILE_STATUS_CHOICES exactly.
+    FILE_STATUS = [
+        ("Opened", "Opened"),
+        ("Not Assigned", "Not Assigned"),
+        ("Sent", "Sent"),
+        ("Assigned", "Assigned"),
+        ("Submitted", "Submitted"),
+        ("Pending", "Pending"),
+        ("Pending_under_finance", "Pending under Finance"),
+        ("Pending_under_md", "Pending under MD"),
+        ("Closed", "Closed"),
+        ("Delete", "Delete"),
+    ]
 
     file_number = models.CharField(max_length=50, unique=True, editable=False)
     client = models.ForeignKey("directory.Client", on_delete=models.CASCADE, related_name="clearance_files")
@@ -29,7 +40,7 @@ class ClearanceFile(StatusModel):
     destination = models.CharField(max_length=150, blank=True)
     currency = models.CharField(max_length=3, choices=CURRENCY, default="TZS")
     priority = models.CharField(max_length=20, choices=PRIORITY, default="standard")
-    file_status = models.CharField(max_length=20, choices=FILE_STATUS, default="opened")
+    file_status = models.CharField(max_length=30, choices=FILE_STATUS, default="Opened")
     opened_date = models.DateField(null=True, blank=True)
 
     # Reference/identification fields (Thosmamis's ClearanceFile model, Phase B).
@@ -119,14 +130,15 @@ class ClearanceFile(StatusModel):
         self.current_stage = stage
         self.stage_due_at = timezone.now() + timedelta(hours=stage.sla_hours) if stage and stage.sla_hours else None
         if stage is None:
-            self.file_status = "closed"
+            self.file_status = "Closed"
         self.save(update_fields=["current_stage", "stage_due_at", "file_status", "updated_at"])
         ClearanceStatusEvent.objects.create(file=self, stage=stage, changed_by=user, notes=notes)
 
     def start_workflow(self, workflow_type, user):
         first = workflow_type.stages.filter(status="active").order_by("order").first()
         self.workflow_type = workflow_type
-        self.file_status = "assigned" if self.file_status == "opened" else self.file_status
+        if self.file_status in ("Opened", "Not Assigned", "Sent"):
+            self.file_status = "Assigned"
         self.save(update_fields=["workflow_type", "file_status", "updated_at"])
         self._enter_stage(first, user, notes=f"Started workflow: {workflow_type.name}")
 
@@ -142,4 +154,6 @@ class ClearanceFile(StatusModel):
 
     def assign(self, user):
         self.assigned_to = user
-        self.save(update_fields=["assigned_to", "updated_at"])
+        if self.file_status in ("Opened", "Not Assigned", "Sent"):
+            self.file_status = "Assigned"
+        self.save(update_fields=["assigned_to", "file_status", "updated_at"])
