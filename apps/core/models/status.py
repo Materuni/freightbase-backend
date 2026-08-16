@@ -58,8 +58,8 @@ class StatusModel(TimeStampedModel):
         self.deleted_at = timezone.now()
         self._set_status(StatusChoices.DELETED, changed_by, extra_fields=["deleted_at"])
 
-    def suspend(self, changed_by=None):
-        self._set_status(StatusChoices.SUSPENDED, changed_by)
+    def suspend(self, changed_by=None, extra_fields=None):
+        self._set_status(StatusChoices.SUSPENDED, changed_by, extra_fields=extra_fields)
 
     def activate(self, changed_by=None):
         self._set_status(StatusChoices.ACTIVE, changed_by)

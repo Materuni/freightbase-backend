@@ -278,7 +278,7 @@ class CashRequest(StatusModel):
         if self.payment_status != "not_paid" or Decimal(str(self.amount_paid)) > 0:
             raise ValueError("Cannot cancel a request that has payments.")
         self.approval_notes = reason or "Canceled by requester."
-        self.suspend(changed_by=withdrawn_by)
+        self.suspend(changed_by=withdrawn_by, extra_fields=["approval_notes"])
         return self
 
     @classmethod
