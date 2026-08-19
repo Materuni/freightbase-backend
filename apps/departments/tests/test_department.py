@@ -37,7 +37,7 @@ def test_department_crud_and_employee_count():
     with schema_context(tenant.schema_name):
         create_resp = call(
             DepartmentViewSet, {"post": "create"}, owner, tenant,
-            data={"name": "Finance", "code": "FIN", "category": "finance"},
+            data={"name": "Treasury", "code": "TRY", "category": "finance"},
         )
         assert create_resp.status_code == 201
         dept_id = create_resp.data["id"]
@@ -52,30 +52,35 @@ def test_department_write_denied_for_regular_staff():
     tenant = make_tenant("t_dept_denied")
     staff = make_user("dept_denied_staff", tenant)
     with schema_context(tenant.schema_name):
-        resp = call(DepartmentViewSet, {"post": "create"}, staff, tenant, data={"name": "Ops", "code": "OPS"})
+        resp = call(DepartmentViewSet, {"post": "create"}, staff, tenant, data={"name": "Unauthorized", "code": "UNAUTH"})
         assert resp.status_code == 403
-        assert not Department.objects.exists()
+        assert not Department.objects.filter(name="Unauthorized").exists()
 
 
 def test_department_rows_isolated_across_tenants():
     tenant_a = make_tenant("t_dept_iso_a")
     tenant_b = make_tenant("t_dept_iso_b")
     with schema_context(tenant_a.schema_name):
-        Department.objects.create(name="Finance", code="FIN")
+        Department.objects.create(name="Special Lane", code="SLA")
+        assert Department.objects.filter(name="Special Lane").exists()
     with schema_context(tenant_b.schema_name):
-        # Same code, different tenant schema -- must not collide.
-        Department.objects.create(name="Finance B", code="FIN")
-        assert Department.objects.count() == 1
-    with schema_context(tenant_a.schema_name):
-        assert Department.objects.count() == 1
-        assert Department.objects.get().name == "Finance"
+        assert not Department.objects.filter(name="Special Lane").exists()
+        assert Department.objects.filter(name="Finance").exists()
+
+
+def test_new_tenant_gets_operational_departments():
+    tenant = make_tenant("t_dept_seed")
+    with schema_context(tenant.schema_name):
+        names = set(Department.objects.values_list("name", flat=True))
+        assert {"Declaration", "Operations", "Finance"} <= names
+        assert Department.objects.get(name="Declaration").category == "declaration"
 
 
 def test_job_category_belongs_to_department_and_is_unique_per_department():
     tenant = make_tenant("t_jobcat")
     owner = make_user("jobcat_owner", tenant, role="owner")
     with schema_context(tenant.schema_name):
-        dept = Department.objects.create(name="Operations", code="OPS")
+        dept = Department.objects.get(name="Operations")
         resp = call(
             JobCategoryViewSet, {"post": "create"}, owner, tenant,
             data={"name": "Officer", "department": str(dept.id)},
@@ -91,7 +96,7 @@ def test_department_assignment_is_isolated_across_tenants():
     tenant_b = make_tenant("t_deptassign_b")
     user = make_user("deptassign_shared_user", tenant_a)
     with schema_context(tenant_a.schema_name):
-        dept_a = Department.objects.create(name="Finance", code="FIN")
+        dept_a = Department.objects.get(name="Finance")
         DepartmentAssignment.objects.create(user=user, department=dept_a)
         assert dept_a.get_employee_count(tenant_a) == 1
 

@@ -1,22 +1,24 @@
 """Default clearance type catalog for a new tenant.
 
-Matches Thosmamis's seeded file types/sub-types (plus Freightbase's Import/Export
-names) so a workspace can create files on day one without empty dropdowns.
+Uses Thosma production-style names (Sea Import, Air Import, Direct, Exbond)
+so a workspace can create files on day one without empty dropdowns.
 """
 
 DEFAULT_FILE_TYPES = [
-    {"name": "Import", "skip_operations": False},
-    {"name": "Export", "skip_operations": False},
-    {"name": "Ex-bond", "skip_operations": True},
+    {"name": "Sea Import", "skip_operations": False},
+    {"name": "Air Import", "skip_operations": False},
+    {"name": "Direct", "skip_operations": False},
+    {"name": "Exbond", "skip_operations": True},
     {"name": "Transit", "skip_operations": False},
     {"name": "Bond", "skip_operations": False},
     {"name": "Reexport", "skip_operations": True},
 ]
 
 DEFAULT_SUB_TYPES = {
-    "Import": ["FCL", "LCL", "Loose cargo"],
-    "Export": ["FCL", "LCL", "Loose cargo"],
-    "Ex-bond": ["Regular", "Expedited", "Container"],
+    "Sea Import": ["FCL", "LCL", "Loose cargo"],
+    "Air Import": ["FCL", "LCL", "Loose cargo"],
+    "Direct": ["Regular"],
+    "Exbond": ["Regular", "Expedited", "Container"],
     "Bond": ["Storage", "Transit Bond", "General"],
     "Transit": ["TIR", "Carnet", "Customs Transit"],
     "Reexport": ["Regular", "Container"],

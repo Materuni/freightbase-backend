@@ -279,7 +279,7 @@ def test_bulk_update_assigns_department():
 
     with schema_context(tenant.schema_name):
         from apps.departments.models import Department, DepartmentAssignment
-        dept = Department.objects.create(name="Ops", code="OPS")
+        dept = Department.objects.get(name="Operations")
 
         resp = call(UserBulkUpdateView, {"post": "post"}, owner, tenant, data={
             "membership_ids": [str(m_staff.pk)], "department_id": str(dept.id),
@@ -313,8 +313,8 @@ def test_users_by_department_lists_only_active_members_of_that_department():
 
     with schema_context(tenant.schema_name):
         from apps.departments.models import Department, DepartmentAssignment
-        dept = Department.objects.create(name="Finance", code="FIN")
-        other = Department.objects.create(name="Ops", code="OPS")
+        dept = Department.objects.get(name="Finance")
+        other = Department.objects.get(name="Operations")
         DepartmentAssignment.objects.create(user=in_dept, department=dept)
         DepartmentAssignment.objects.create(user=other_dept, department=other)
 
@@ -370,7 +370,7 @@ def test_invite_and_patch_assign_department():
 
     with schema_context(tenant.schema_name):
         from apps.departments.models import Department, DepartmentAssignment, JobCategory
-        dept = Department.objects.create(name="Finance", code="FIN", category="finance")
+        dept = Department.objects.get(name="Finance")
         job = JobCategory.objects.create(name="Cashier", department=dept)
 
         invite = call(TeamView, {"post": "post"}, owner, tenant, data={
@@ -383,7 +383,7 @@ def test_invite_and_patch_assign_department():
         assert DepartmentAssignment.objects.get(user=newcomer).department_id == dept.id
 
         membership_id = invite.data["id"]
-        ops = Department.objects.create(name="Operations", code="OPS", category="operations")
+        ops = Department.objects.get(name="Operations")
         patched = call(TeamMemberView, {"patch": "patch"}, owner, tenant, pk=membership_id, data={
             "department_id": str(ops.id), "archetype": "hod",
         })

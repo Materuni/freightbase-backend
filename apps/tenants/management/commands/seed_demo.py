@@ -86,7 +86,7 @@ class Command(BaseCommand):
         from apps.clearance.services.catalog_seed import seed_clearance_file_type_catalog
         seed_clearance_file_type_catalog()
         cf_types = list(ClearanceFileType.objects.filter(
-            name__in=["Import", "Export", "Ex-bond", "Transit", "Bond"],
+            name__in=["Sea Import", "Air Import", "Direct", "Exbond", "Transit", "Bond"],
         ))
         cf_status = [
             "Opened", "Assigned", "Submitted", "Pending", "Pending_under_finance", "Closed",

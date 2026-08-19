@@ -173,7 +173,7 @@ def test_list_filters_bl_and_container():
 def test_last_is_rejection_return_detects_prefix():
     tenant = make_tenant("t_clr_rej_detect")
     with schema_context(tenant.schema_name):
-        decl = Department.objects.create(name="Declaration", code="DEC", category="declaration")
+        decl = Department.objects.get(name="Declaration")
         hod = make_user("rej_hod", tenant, archetype="hod", department=decl, first_name="Asha")
         staff = make_user("rej_staff", tenant, department=decl, first_name="Peter")
         file = make_file()
@@ -194,9 +194,9 @@ def test_last_is_rejection_return_detects_prefix():
 def test_ops_hod_first_assignment_is_staff_not_finance():
     tenant = make_tenant("t_clr_ops_staff")
     with schema_context(tenant.schema_name):
-        ops = Department.objects.create(name="Operations", code="OPS", category="operations")
-        fin = Department.objects.create(name="Finance", code="FIN", category="finance")
-        decl = Department.objects.create(name="Declaration", code="DEC", category="declaration")
+        ops = Department.objects.get(name="Operations")
+        fin = Department.objects.get(name="Finance")
+        decl = Department.objects.get(name="Declaration")
         ops_hod = make_user("ops_lane_hod", tenant, archetype="hod", department=ops)
         ops_staff = make_user("ops_lane_staff", tenant, department=ops)
         fin_hod = make_user("fin_lane_hod", tenant, archetype="hod", department=fin)
@@ -215,3 +215,19 @@ def test_ops_hod_first_assignment_is_staff_not_finance():
         ids = {c["user_id"] for c in cands}
         assert str(ops_staff.id) in ids
         assert str(fin_hod.id) not in ids
+
+
+def test_owner_can_update_status_and_transfer_before_first_handoff():
+    tenant = make_tenant("t_clr_owner_start")
+    with schema_context(tenant.schema_name):
+        decl = Department.objects.get(name="Declaration")
+        owner = make_user("owner_start", tenant, role="owner", first_name="Owner")
+        staff = make_user("owner_start_staff", tenant, department=decl, first_name="Staff")
+        file = make_file()
+        resp = call(ClearanceFileViewSet, {"get": "retrieve"}, owner, tenant, pk=file.id)
+        assert resp.status_code == 200, resp.data
+        perms = resp.data["action_permissions"]
+        assert perms["can_update_status"] is True
+        assert perms["can_transfer"] is True
+        cands = TransferService.get_transfer_candidates(file, owner, tenant)
+        assert any(c["user_id"] == str(staff.id) for c in cands)

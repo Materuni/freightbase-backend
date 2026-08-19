@@ -82,12 +82,12 @@ def test_new_tenant_gets_clearance_file_type_catalog():
     tenant = make_tenant("t_clr_type_seed")
     with schema_context(tenant.schema_name):
         names = set(ClearanceFileType.objects.values_list("name", flat=True))
-        assert {"Import", "Export", "Ex-bond", "Transit", "Bond", "Reexport"} <= names
-        exbond = ClearanceFileType.objects.get(name="Ex-bond")
+        assert {"Sea Import", "Air Import", "Direct", "Exbond", "Transit", "Bond", "Reexport"} <= names
+        exbond = ClearanceFileType.objects.get(name="Exbond")
         assert exbond.skip_operations_stage is True
         assert exbond.direct_to_finance_from_declaration is True
         assert ClearanceSubFileType.objects.filter(clearance_file_type=exbond, name="Container").exists()
-        assert ClearanceSubFileType.objects.filter(clearance_file_type__name="Import", name="FCL").exists()
+        assert ClearanceSubFileType.objects.filter(clearance_file_type__name="Sea Import", name="FCL").exists()
 
 
 def test_clearance_file_type_isolated_across_tenants():
@@ -98,7 +98,7 @@ def test_clearance_file_type_isolated_across_tenants():
         assert ClearanceFileType.objects.filter(name="Special Lane").exists()
     with schema_context(tenant_b.schema_name):
         assert not ClearanceFileType.objects.filter(name="Special Lane").exists()
-        assert ClearanceFileType.objects.filter(name="Import").exists()
+        assert ClearanceFileType.objects.filter(name="Sea Import").exists()
 
 
 def test_clearance_file_type_crud_via_api():

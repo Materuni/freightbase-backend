@@ -91,6 +91,16 @@ class TransferService:
         from apps.clearance.permissions import is_declaration_hod
         return is_declaration_hod(user, tenant)
 
+    @classmethod
+    def user_may_start_declaration_flow(cls, user, tenant) -> bool:
+        """Owner/admin or Declaration HOD may start a new file (pre-first-transfer)."""
+        if not user or not user.is_authenticated:
+            return False
+        if getattr(user, "is_platform_admin", False):
+            return True
+        from apps.clearance.permissions import is_owner_or_admin
+        return is_owner_or_admin(user, tenant) or cls.user_is_declaration_hod(user, tenant)
+
     @staticmethod
     def user_is_operations_hod(user, tenant) -> bool:
         if not user.is_hod(tenant):
@@ -319,7 +329,7 @@ class TransferService:
 
         rejection_return = cls.last_is_rejection_return(file)
 
-        if cls.user_is_declaration_hod(user, tenant) and last is None:
+        if cls.user_may_start_declaration_flow(user, tenant) and last is None:
             decl = cls.get_department_for_lane("declaration") or user_department(user)
             users = cls.get_staff_for_department(decl, tenant) if decl else []
 
@@ -394,7 +404,7 @@ class TransferService:
             pending_transfer_id and last and last.to_user_id == user.id
         )
 
-        can_initial_declaration_hod = bool(last is None and cls.user_is_declaration_hod(user, tenant))
+        can_initial_declaration_hod = bool(last is None and cls.user_may_start_declaration_flow(user, tenant))
         downstream_open = cls.file_history_touches_ops_or_finance(file)
         is_finance_hod = cls.user_is_finance_hod(user, tenant)
 
