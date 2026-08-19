@@ -247,6 +247,64 @@ def test_owner_can_bulk_pay_only_when_every_request_is_bank_preferred():
         assert denied.status_code == 403
 
 
+def test_bulk_pay_without_branch_in_body_uses_primary_branch():
+    tenant = make_tenant("t_bulk_auto_branch")
+    finance = make_finance_user("bulk_auto_branch_finance", tenant)
+    with schema_context(tenant.schema_name):
+        branch = Branch.objects.create(name="HQ", branch_code="BAUTO1", balance_usd=Decimal("1000"))
+        BranchAuthorization.objects.create(branch=branch, user=finance)
+        cr = make_approved_request(amount=Decimal("50"), requested_by=finance)
+
+        resp = bulk_pay(finance, tenant, {"cash_requests": [str(cr.id)], "payment_method": "cash"})
+        assert resp.status_code == 201
+        cr.refresh_from_db()
+        assert cr.branch_id == branch.id
+
+
+def test_bulk_pay_ignores_client_supplied_branch():
+    tenant = make_tenant("t_bulk_ignore_branch")
+    finance = make_finance_user("bulk_ignore_branch_finance", tenant)
+    with schema_context(tenant.schema_name):
+        primary = Branch.objects.create(name="Alpha", branch_code="BIGN1", balance_usd=Decimal("1000"))
+        other = Branch.objects.create(name="Zulu", branch_code="BIGN2", balance_usd=Decimal("1000"))
+        BranchAuthorization.objects.create(branch=primary, user=finance)
+        cr = make_approved_request(amount=Decimal("50"), requested_by=finance)
+
+        resp = bulk_pay(finance, tenant, {
+            "cash_requests": [str(cr.id)], "branch": str(other.id), "payment_method": "cash",
+        })
+        assert resp.status_code == 201
+        cr.refresh_from_db()
+        assert cr.branch_id == primary.id
+        other.refresh_from_db()
+        assert other.balance_usd == Decimal("1000")
+        primary.refresh_from_db()
+        assert primary.balance_usd == Decimal("950")
+
+
+def test_bulk_pay_denied_when_user_has_no_assigned_branch():
+    tenant = make_tenant("t_bulk_no_branch")
+    finance = make_finance_user("bulk_no_branch_finance", tenant)
+    with schema_context(tenant.schema_name):
+        Branch.objects.create(name="HQ", branch_code="BNO1", balance_usd=Decimal("1000"))
+        cr = make_approved_request(amount=Decimal("50"), requested_by=finance)
+
+        resp = bulk_pay(finance, tenant, {"cash_requests": [str(cr.id)], "payment_method": "cash"})
+        assert resp.status_code == 400
+        assert resp.data["error_code"] == "NO_BRANCH_ASSIGNED"
+
+
+def test_validate_payment_reports_no_branch_assigned():
+    tenant = make_tenant("t_validate_no_branch")
+    finance = make_finance_user("validate_no_branch_finance", tenant)
+    with schema_context(tenant.schema_name):
+        cr = make_approved_request(amount=Decimal("50"), requested_by=finance)
+        resp = validate_payment(finance, tenant, cr.id, "payment_method=cash")
+        assert resp.status_code == 200
+        assert resp.data["can_process"] is False
+        assert resp.data["error_code"] == "NO_BRANCH_ASSIGNED"
+
+
 # ── Cancellation ──────────────────────────────────────────────────────────
 
 def test_single_payment_cancel_credits_branch_back():
@@ -340,7 +398,7 @@ def test_validate_payment_reports_insufficient_funds_without_mutating():
         BranchAuthorization.objects.create(branch=branch, user=finance)
         cr = make_approved_request(amount=Decimal("100"), requested_by=finance)
 
-        resp = validate_payment(finance, tenant, cr.id, f"branch={branch.id}&payment_method=cash")
+        resp = validate_payment(finance, tenant, cr.id, "payment_method=cash")
         assert resp.status_code == 200
         assert resp.data["can_process"] is False
         assert resp.data["error_code"] == "INSUFFICIENT_FUNDS"
@@ -359,9 +417,10 @@ def test_validate_payment_reports_success():
         BranchAuthorization.objects.create(branch=branch, user=finance)
         cr = make_approved_request(amount=Decimal("100"), requested_by=finance)
 
-        resp = validate_payment(finance, tenant, cr.id, f"branch={branch.id}&payment_method=cash")
+        resp = validate_payment(finance, tenant, cr.id, "payment_method=cash")
         assert resp.status_code == 200
         assert resp.data["can_process"] is True
+        assert resp.data["branch_name"] == "HQ"
 
 
 # ── Stats ───────────────────────────────────────────────────────────────────

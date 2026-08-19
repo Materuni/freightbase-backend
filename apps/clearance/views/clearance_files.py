@@ -1,3 +1,4 @@
+from django.http import HttpResponse
 from django.db.models import OuterRef, Prefetch, Subquery
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
@@ -7,15 +8,20 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.accounts.models import Membership, User
+from apps.cash.models import CashRequest
 from apps.clearance.filters import ClearanceFileFilter
 from apps.clearance.models import (
-    ClearanceFile, ClearanceOperationalStatusEvent, ClearanceWorkflowType, FileTransfer,
+    ClearanceFile, ClearanceFileCreationDocument, ClearanceOperationalStatusEvent,
+    ClearanceWorkflowType, FileTransfer,
 )
 from apps.clearance.permissions import CanActOnClearanceFile
 from apps.clearance.serializers import ClearanceFileDetailSerializer, ClearanceFileSerializer
 from apps.clearance.serializers.clearance_operational_status import ClearanceOperationalStatusEventSerializer
 from apps.clearance.serializers.file_transfer import FileTransferSerializer
 from apps.clearance.services.clearance_operational_status_service import ClearanceOperationalStatusService
+from apps.clearance.services.report_pdf import (
+    clearance_certificate_lines, financial_report_lines, render_text_pdf,
+)
 from apps.clearance.services.transfer_service import TransferService, user_department
 from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
@@ -27,7 +33,11 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, IsTenantMember]
     filter_backends = [DjangoFilterBackend, SearchFilter]
     filterset_class = ClearanceFileFilter
-    search_fields = ["file_number", "bl_number", "origin", "destination", "description"]
+    search_fields = [
+        "file_number", "bl_number", "origin", "destination", "description",
+        "client__name", "container_or_chasis", "client_invoice_number",
+        "file_reference_pad", "file_reference_tansad",
+    ]
 
     def get_serializer_class(self):
         if self.action == "retrieve":
@@ -53,6 +63,10 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
                     "operational_status_events",
                     queryset=ClearanceOperationalStatusEvent.objects.select_related("status", "changed_by"),
                 ),
+                Prefetch(
+                    "creation_documents",
+                    queryset=ClearanceFileCreationDocument.objects.select_related("uploaded_by"),
+                ),
             )
         return qs
 
@@ -63,6 +77,21 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         ):
             return [IsAuthenticated(), IsTenantMember(), CanActOnClearanceFile()]
         return super().get_permissions()
+
+    def update(self, request, *args, **kwargs):
+        file = self.get_object()
+        last = TransferService.get_last_transfer(file)
+        if last is not None:
+            return Response(
+                {"detail": "This file can only be edited before the first transfer."},
+                status=403,
+            )
+        if not TransferService.user_may_edit_clearance_metadata(request.user, request.tenant):
+            return Response(
+                {"detail": "Only Declaration office users can edit this file before the first transfer."},
+                status=403,
+            )
+        return super().update(request, *args, **kwargs)
 
     @action(detail=True, methods=["post"])
     def start_workflow(self, request, pk=None):
@@ -196,3 +225,46 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=400)
         return Response(FileTransferSerializer(transfer).data, status=201)
+
+    def _pdf_response(self, content: bytes, filename: str, preview: bool):
+        response = HttpResponse(content, content_type="application/pdf")
+        disposition = "inline" if preview else "attachment"
+        response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+        return response
+
+    @action(detail=True, methods=["get"], url_path="clearance-report")
+    def clearance_report(self, request, pk=None):
+        file = self.get_object()
+        preview = (request.query_params.get("action") or "download").lower() == "preview"
+        pdf = render_text_pdf("Clearance Status Certificate", clearance_certificate_lines(file))
+        return self._pdf_response(pdf, f"{file.file_number}_clearance.pdf", preview)
+
+    @action(detail=True, methods=["get"], url_path="financial-report")
+    def financial_report(self, request, pk=None):
+        file = self.get_object()
+        preview = (request.query_params.get("action") or "download").lower() == "preview"
+        cash = list(
+            CashRequest.objects.filter(clearance_file=file)
+            .select_related("category")
+            .order_by("-created_at")
+        )
+        pdf = render_text_pdf("Clearance Financial Report", financial_report_lines(file, cash))
+        return self._pdf_response(pdf, f"{file.file_number}_financial.pdf", preview)
+
+    @action(detail=False, methods=["post"], url_path="batch-report")
+    def batch_report(self, request):
+        preview = (request.query_params.get("action") or "download").lower() == "preview"
+        ids = request.data.get("ids") or []
+        qs = self.filter_queryset(self.get_queryset()).exclude(file_status="Delete")
+        if ids:
+            qs = qs.filter(id__in=ids)
+        files = list(qs.order_by("-created_at")[:100])
+        if not files:
+            return Response({"detail": "No clearance files match the export."}, status=400)
+        lines = []
+        for f in files:
+            lines.append("—" * 40)
+            lines.extend(clearance_certificate_lines(f))
+            lines.append("")
+        pdf = render_text_pdf("Clearance Status Certificate (batch)", lines)
+        return self._pdf_response(pdf, "clearance_status_batch.pdf", preview)

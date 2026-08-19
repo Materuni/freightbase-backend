@@ -2,27 +2,29 @@ from django.conf import settings
 from django.db import transaction
 from django.utils.text import slugify
 from rest_framework import serializers
-from rest_framework_simplejwt.tokens import RefreshToken
 
-from apps.accounts.models import User, Membership
+from apps.accounts.models import User, Membership, LoginHandoff
 from apps.accounts.utils import username_from_email
 from apps.tenants.models import Tenant, Domain
 from apps.tenants import subdomains
 from apps.billing.models import Plan
 from apps.billing.services import start_trial
 
+# Matches Kezmak: every self-serve signup starts on Starter. Plan changes
+# happen later on the in-app billing page, not at registration.
+DEFAULT_SIGNUP_PLAN_CODE = "starter"
+
 
 class TenantRegistrationSerializer(serializers.Serializer):
     """Self-service sign-up (runs on the apex). Creates the tenant company, its
     own Postgres schema, its own subdomain (<schema>.<BASE_DOMAIN>), the first
-    owner user + membership, a real trial Subscription against a dynamic Plan
-    (never a hardcoded label), and returns the workspace URL to redirect to."""
+    owner user + membership, a Starter trial Subscription, and a one-time
+    handoff code so the frontend can complete sign-in on the workspace origin."""
 
     company_name = serializers.CharField(max_length=255)
     # The workspace's web address, chosen by the user (the register page shows
     # a live preview + availability). Optional: falls back to the company name.
     subdomain = serializers.CharField(max_length=40, required=False, allow_blank=True)
-    plan_code = serializers.CharField(max_length=30, default="starter")
     admin_first_name = serializers.CharField(max_length=150)
     admin_last_name = serializers.CharField(max_length=150)
     admin_email = serializers.EmailField()
@@ -43,12 +45,6 @@ class TenantRegistrationSerializer(serializers.Serializer):
             raise serializers.ValidationError(reason)
         return sub
 
-    def validate_plan_code(self, value):
-        plan = Plan.objects.filter(code=value).first()
-        if plan is None:
-            raise serializers.ValidationError("Unknown plan.")
-        return value
-
     def _unique_schema(self, name):
         base = slugify(name).replace("-", "_")[:40] or "tenant"
         schema, i = base, 1
@@ -58,7 +54,11 @@ class TenantRegistrationSerializer(serializers.Serializer):
         return schema
 
     def create(self, validated_data):
-        plan = Plan.objects.get(code=validated_data["plan_code"])
+        plan = Plan.objects.filter(code=DEFAULT_SIGNUP_PLAN_CODE).first()
+        if plan is None:
+            raise serializers.ValidationError(
+                "Signup is temporarily unavailable. The Starter plan has not been seeded."
+            )
         if validated_data.get("subdomain"):
             schema = validated_data["subdomain"].replace("-", "_")
         else:
@@ -84,15 +84,13 @@ class TenantRegistrationSerializer(serializers.Serializer):
             Membership.objects.create(user=user, tenant=tenant, role="owner", status="active")
 
         subscription = start_trial(tenant, plan)
+        handoff = LoginHandoff.issue(user, tenant)
 
-        refresh = RefreshToken.for_user(user)
-        refresh["is_platform_admin"] = user.is_platform_admin
         return {
             "tenant": {"id": str(tenant.id), "name": tenant.name, "schema": schema, "plan": plan.code},
             "subscription": {"status": subscription.status, "trial_ends_at": subscription.trial_ends_at},
             "user": {"email": user.email, "role": "owner"},
             "subdomain": schema.replace("_", "-"),
             "workspace_domain": domain,
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
+            "handoff_code": handoff.code,
         }

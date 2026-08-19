@@ -1,6 +1,8 @@
 from rest_framework import serializers
 from apps.directory.models import Client, ClientPersonnel
 
+EDITABLE_CLIENT_STATUSES = ("active", "suspended")
+
 
 class ClientSerializer(serializers.ModelSerializer):
     class Meta:
@@ -13,7 +15,19 @@ class ClientSerializer(serializers.ModelSerializer):
             "import_license_number", "preferred_bonded_warehouse",
             "notes", "status", "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "status", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {"status": {"required": False}}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Create still defaults to active; status is only writable on update.
+        if self.instance is None:
+            self.fields["status"].read_only = True
+
+    def validate_status(self, value):
+        if value not in EDITABLE_CLIENT_STATUSES:
+            raise serializers.ValidationError("Status must be active or suspended.")
+        return value
 
 
 class ClientPersonnelSerializer(serializers.ModelSerializer):

@@ -1,4 +1,6 @@
+from django.http import FileResponse
 from rest_framework import mixins, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
@@ -42,3 +44,8 @@ class ClearanceFileCreationDocumentViewSet(
     def perform_destroy(self, instance):
         self._check_can_act_on_file(instance.clearance_file)
         instance.delete()
+
+    @action(detail=True, methods=["get"])
+    def download(self, request, pk=None):
+        doc = self.get_object()
+        return FileResponse(doc.file.open("rb"), as_attachment=True, filename=doc.original_filename)

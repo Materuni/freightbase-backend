@@ -70,9 +70,9 @@ class IsOwnerOrHOD(BasePermission):
 
     Mirrors Thosmamis's IsMDorHOD (core/permissions.py): MD's closest
     Freightbase analogue is Owner, and Admin is included alongside it since
-    Freightbase already treats owner/admin as one management tier elsewhere
-    (see TeamView._is_admin). Used for general branch/org management, not
-    for money-movement approval — see IsHeadOfFinance for that.
+    Freightbase treats owner/admin as one management tier (team invite,
+    billing). Used for general branch/org/user management, not for
+    money-movement approval — see IsHeadOfFinance for that.
     """
 
     def has_permission(self, request, view):
@@ -83,24 +83,24 @@ class IsOwnerOrHOD(BasePermission):
 
 
 class IsFinance(BasePermission):
-    """Finance-archetype on the request's tenant. Mirrors Thosmamis's
-    IsAccountant (job_title in ['ACCOUNTS', 'CASHIER'])."""
+    """Head of Finance or Cashier on the request's tenant. Mirrors Thosmamis's
+    IsAccountant (job_title in ['ACCOUNTS', 'CASHIER']). Approval of branch
+    transactions stays on IsHeadOfFinance — cashiers can process payments
+    without being the final approver."""
 
     def has_permission(self, request, view):
         if getattr(request.user, "is_platform_admin", False):
             return True
         m = _active_membership(request)
-        return bool(m and m.archetype == "finance")
+        return bool(m and m.archetype in ("finance", "cashier"))
 
 
 class IsHeadOfFinance(BasePermission):
-    """Sole gate for branch-transaction approve/reject (and, later, other
+    """Sole gate for branch-transaction approve/reject (and other
     Finance-HOD-only approval actions). Kept as its own class rather than an
-    alias of IsFinance so this specific, non-tenant-configurable rule (see
-    docs/gap-closure/modules/01-accounts-branches/design.md §3) can diverge
-    from general Finance-archetype access without touching every other
-    Finance-gated view. Same underlying check today: see
-    User.is_head_of_finance() for why."""
+    alias of IsFinance so cashiers (`archetype=cashier`) can hold general
+    finance access without approving money movement. See
+    User.is_head_of_finance()."""
 
     def has_permission(self, request, view):
         if getattr(request.user, "is_platform_admin", False):

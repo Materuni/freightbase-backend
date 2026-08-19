@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from apps.clearance.models import ClearanceFile
+from apps.clearance.serializers.clearance_file_document import ClearanceFileCreationDocumentSerializer
 from apps.clearance.serializers.clearance_operational_status import ClearanceOperationalStatusEventSerializer
 from apps.clearance.serializers.file_transfer import FileTransferSerializer
 from apps.clearance.services.transfer_service import TransferService
@@ -13,6 +14,7 @@ class ClearanceFileSerializer(serializers.ModelSerializer):
     workflow_type_name = serializers.CharField(source="workflow_type.name", read_only=True, default=None)
     current_stage_name = serializers.CharField(source="current_stage.name", read_only=True, default=None)
     assigned_to_email = serializers.CharField(source="assigned_to.email", read_only=True, default=None)
+    assigned_to_name = serializers.CharField(source="assigned_to.display_name", read_only=True, default=None)
     latest_clearance_status = serializers.SerializerMethodField()
 
     class Meta:
@@ -25,6 +27,7 @@ class ClearanceFileSerializer(serializers.ModelSerializer):
                   "quotation_agreed", "agency_fee", "debt_note", "dollar_rate",
                   "workflow_type", "workflow_type_name",
                   "current_stage", "current_stage_name", "stage_due_at", "assigned_to", "assigned_to_email",
+                  "assigned_to_name",
                   "latest_clearance_status",
                   "status", "created_at", "updated_at"]
         read_only_fields = ["id", "file_number", "file_reference_pad", "file_reference_tansad",
@@ -42,6 +45,7 @@ class ClearanceFileSerializer(serializers.ModelSerializer):
 class ClearanceFileDetailSerializer(ClearanceFileSerializer):
     transfers = FileTransferSerializer(many=True, read_only=True)
     operational_status_events = ClearanceOperationalStatusEventSerializer(many=True, read_only=True)
+    creation_documents = ClearanceFileCreationDocumentSerializer(many=True, read_only=True)
     action_permissions = serializers.SerializerMethodField()
     submit_hod_candidates = serializers.SerializerMethodField()
     transfer_candidates = serializers.SerializerMethodField()
@@ -50,7 +54,7 @@ class ClearanceFileDetailSerializer(ClearanceFileSerializer):
 
     class Meta(ClearanceFileSerializer.Meta):
         fields = ClearanceFileSerializer.Meta.fields + [
-            "transfers", "operational_status_events", "action_permissions",
+            "transfers", "operational_status_events", "creation_documents", "action_permissions",
             "submit_hod_candidates", "transfer_candidates", "routing_policy", "status_department_type",
         ]
 

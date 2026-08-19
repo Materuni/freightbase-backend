@@ -28,6 +28,36 @@ class TransferService:
     def get_last_transfer(file: ClearanceFile) -> FileTransfer | None:
         return file.transfers.order_by("-created_at").first()
 
+    @classmethod
+    def last_is_rejection_return(cls, file: ClearanceFile) -> bool:
+        """True when the current last step is a staff rejection (or the Sent/Received
+        return created after reject). Reject mutates the inbound transfer to Rejected
+        then creates a return transfer whose description is prefixed with ``Rejected:``.
+        """
+        last = cls.get_last_transfer(file)
+        if not last:
+            return False
+        if last.transfer_type == "Rejected":
+            return True
+        return (last.description or "").lstrip().startswith("Rejected:")
+
+    @classmethod
+    def ops_hod_ready_to_forward_to_finance(cls, file: ClearanceFile, user, tenant) -> bool:
+        """Operations HOD has accepted work submitted by Operations staff."""
+        if not cls.user_is_operations_hod(user, tenant):
+            return False
+        last = cls.get_last_transfer(file)
+        if not last or last.transfer_type != "Received":
+            return False
+        if cls.last_is_rejection_return(file):
+            return False
+        from_dept = last.from_department
+        if not from_dept:
+            return False
+        cat = dept_category(from_dept)
+        name = dept_name_lower(from_dept)
+        return cat == "operations" or "operation" in name
+
     @staticmethod
     def get_current_holder(file: ClearanceFile):
         last = TransferService.get_last_transfer(file)
@@ -191,6 +221,7 @@ class TransferService:
             file_status = transfer_type
 
         cls._sync_file(file, file_status=file_status, assigned_to=to_user)
+        cls._notify_transfer(file, from_user, to_user, transfer_type)
         return transfer
 
     @classmethod
@@ -205,6 +236,13 @@ class TransferService:
 
         file_status = cls._status_on_receive(user, transfer.to_department, tenant)
         cls._sync_file(transfer.file, file_status=file_status, assigned_to=user)
+        if transfer.from_user_id and transfer.from_user_id != user.id:
+            cls._notify(
+                transfer.from_user,
+                f"{transfer.file.file_number} accepted",
+                f"{user.display_name} accepted the transfer.",
+                transfer.file,
+            )
         return transfer
 
     @classmethod
@@ -276,22 +314,26 @@ class TransferService:
                 "is_hod": u.is_hod(tenant),
                 "department_id": str(d.id) if d else None,
                 "department_name": d.name if d else None,
+                "department_category": dept_category(d) if d else None,
             }
+
+        rejection_return = cls.last_is_rejection_return(file)
 
         if cls.user_is_declaration_hod(user, tenant) and last is None:
             decl = cls.get_department_for_lane("declaration") or user_department(user)
             users = cls.get_staff_for_department(decl, tenant) if decl else []
 
-        elif cls.user_is_declaration_hod(user, tenant) and last and last.transfer_type == "Rejected":
+        elif cls.user_is_declaration_hod(user, tenant) and last and rejection_return:
             decl = cls.get_department_for_lane("declaration") or user_department(user)
             users.extend(cls.get_staff_for_department(decl, tenant) if decl else [])
             if not policy.get("skip_operations"):
                 ops = cls.get_department_for_lane("operations")
                 users.extend(cls.get_hods_for_department(ops, tenant) if ops else [])
-            fin = cls.get_department_for_lane("finance")
-            users.extend(cls.get_hods_for_department(fin, tenant) if fin else [])
+            else:
+                fin = cls.get_department_for_lane("finance")
+                users.extend(cls.get_hods_for_department(fin, tenant) if fin else [])
 
-        elif cls.user_is_declaration_hod(user, tenant) and last and last.transfer_type != "Rejected":
+        elif cls.user_is_declaration_hod(user, tenant) and last:
             if policy.get("skip_operations"):
                 fin = cls.get_department_for_lane("finance")
                 users = cls.get_hods_for_department(fin, tenant) if fin else []
@@ -300,17 +342,17 @@ class TransferService:
                 users = cls.get_hods_for_department(ops, tenant) if ops else []
 
         elif cls.user_is_operations_hod(user, tenant):
-            if last and last.transfer_type == "Rejected":
+            if rejection_return:
                 ops = cls.get_department_for_lane("operations") or user_department(user)
                 users.extend(cls.get_staff_for_department(ops, tenant) if ops else [])
                 fin = cls.get_department_for_lane("finance")
                 users.extend(cls.get_hods_for_department(fin, tenant) if fin else [])
+            elif cls.ops_hod_ready_to_forward_to_finance(file, user, tenant):
+                fin = cls.get_department_for_lane("finance")
+                users = cls.get_hods_for_department(fin, tenant) if fin else []
             else:
                 ops = cls.get_department_for_lane("operations") or user_department(user)
                 users = cls.get_staff_for_department(ops, tenant) if ops else []
-                if last and last.transfer_type == "Received":
-                    fin = cls.get_department_for_lane("finance")
-                    users.extend(cls.get_hods_for_department(fin, tenant) if fin else [])
 
         elif cls.user_is_finance_hod(user, tenant) and cls.file_history_touches_ops_or_finance(file):
             fin = cls.get_department_for_lane("finance") or user_department(user)
@@ -368,11 +410,14 @@ class TransferService:
         if can_update_status and is_finance_hod and not downstream_open:
             can_update_status = False
 
+        can_edit_file = bool(last is None and cls.user_may_edit_clearance_metadata(user, tenant))
+
         return {
             "can_accept_reject": can_accept_reject,
             "can_transfer": can_transfer,
             "can_submit_to_hod": can_submit_to_hod,
             "can_update_status": can_update_status,
+            "can_edit_file": can_edit_file,
             "pending_transfer_id": pending_transfer_id,
             "current_holder_id": current_holder_id,
         }
@@ -384,6 +429,7 @@ class TransferService:
             "can_transfer": False,
             "can_submit_to_hod": False,
             "can_update_status": False,
+            "can_edit_file": False,
             "pending_transfer_id": None,
             "current_holder_id": None,
         }
@@ -424,3 +470,57 @@ class TransferService:
         if "secretary" in name or cat == "administration":
             return "Secretary"
         return "Declaration"
+
+    @classmethod
+    def user_is_declaration_staff(cls, user, tenant) -> bool:
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_hod(tenant):
+            return False
+        dept = user_department(user)
+        return bool(dept and (dept_category(dept) == "declaration" or "declaration" in dept_name_lower(dept)))
+
+    @classmethod
+    def user_may_edit_clearance_metadata(cls, user, tenant) -> bool:
+        """Declaration-lane edit before the first transfer (Thosmamis parity)."""
+        if not user or not user.is_authenticated:
+            return False
+        if getattr(user, "is_platform_admin", False):
+            return True
+        from apps.clearance.permissions import is_owner_or_admin
+        if is_owner_or_admin(user, tenant):
+            return True
+        if cls.user_is_declaration_hod(user, tenant):
+            return True
+        if user.is_hod(tenant):
+            return False
+        return cls.user_is_declaration_staff(user, tenant)
+
+    @classmethod
+    def _notify(cls, user, title: str, body: str, file: ClearanceFile):
+        if not user:
+            return
+        try:
+            from apps.notifications.services import notify
+            notify(user, title=title, body=body, link=f"/clearance/{file.id}")
+        except Exception:
+            pass
+
+    @classmethod
+    def _notify_transfer(cls, file: ClearanceFile, from_user, to_user, transfer_type: str):
+        if not to_user or (from_user and to_user.id == from_user.id):
+            return
+        verb = {
+            "Sent": "transferred to you",
+            "Submitted": "submitted to you",
+            "Rejected": "returned to you",
+            "Reassigned": "reassigned to you",
+            "Received": "is now with you",
+        }.get(transfer_type, "updated")
+        sender = from_user.display_name if from_user else "System"
+        cls._notify(
+            to_user,
+            f"{file.file_number} {verb}",
+            f"{sender} {verb.replace('to you', '').strip()} {file.file_number}.".replace("  ", " "),
+            file,
+        )

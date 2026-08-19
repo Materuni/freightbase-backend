@@ -218,8 +218,8 @@ def test_regular_staff_cannot_pay():
 
 
 def test_finance_user_without_branch_authorization_cannot_pay():
-    """can_process_payment (role) and can_operate_in_branch (branch access)
-    are independent checks — passing one doesn't bypass the other."""
+    """A finance user with no assigned branch cannot pay — the paying
+    branch is auto-resolved from get_primary_branch(), not from the body."""
     tenant = make_tenant("t_finance_unauth_branch")
     finance = make_finance_user("finance_unauth_branch", tenant)
     with schema_context(tenant.schema_name):
@@ -227,10 +227,46 @@ def test_finance_user_without_branch_authorization_cannot_pay():
         # Deliberately no BranchAuthorization for `finance` on this branch.
         cr = make_approved_request(amount=Decimal("20"), requested_by=finance)
 
-        resp = pay_request(finance, tenant, cr.id, {"branch": str(branch.id), "payment_method": "cash"})
-        assert resp.status_code == 403
+        resp = pay_request(finance, tenant, cr.id, {"payment_method": "cash"})
+        assert resp.status_code == 400
+        assert resp.data["error_code"] == "NO_BRANCH_ASSIGNED"
         branch.refresh_from_db()
         assert branch.balance_usd == Decimal("500")
+
+
+def test_pay_without_branch_in_body_uses_primary_branch():
+    tenant = make_tenant("t_pay_auto_branch")
+    finance = make_finance_user("pay_auto_branch_finance", tenant)
+    with schema_context(tenant.schema_name):
+        branch = Branch.objects.create(name="HQ", branch_code="AUTO1", balance_usd=Decimal("500"))
+        from apps.branches.models import BranchAuthorization
+        BranchAuthorization.objects.create(branch=branch, user=finance)
+        cr = make_approved_request(amount=Decimal("20"), requested_by=finance)
+
+        resp = pay_request(finance, tenant, cr.id, {"payment_method": "cash"})
+        assert resp.status_code == 200
+        cr.refresh_from_db()
+        assert cr.branch_id == branch.id
+
+
+def test_pay_ignores_client_supplied_branch():
+    tenant = make_tenant("t_pay_ignore_branch")
+    finance = make_finance_user("pay_ignore_branch_finance", tenant)
+    with schema_context(tenant.schema_name):
+        primary = Branch.objects.create(name="Alpha", branch_code="IGN1", balance_usd=Decimal("500"))
+        other = Branch.objects.create(name="Zulu", branch_code="IGN2", balance_usd=Decimal("500"))
+        from apps.branches.models import BranchAuthorization
+        BranchAuthorization.objects.create(branch=primary, user=finance)
+        cr = make_approved_request(amount=Decimal("20"), requested_by=finance)
+
+        resp = pay_request(finance, tenant, cr.id, {"branch": str(other.id), "payment_method": "cash"})
+        assert resp.status_code == 200
+        cr.refresh_from_db()
+        assert cr.branch_id == primary.id
+        other.refresh_from_db()
+        assert other.balance_usd == Decimal("500")
+        primary.refresh_from_db()
+        assert primary.balance_usd == Decimal("480")
 
 
 # ── State guards ──────────────────────────────────────────────────────────
@@ -265,7 +301,9 @@ def test_pay_rejected_when_already_fully_paid():
 
 # ── Cross-tenant isolation ────────────────────────────────────────────────
 
-def test_cannot_pay_from_a_branch_belonging_to_another_tenant():
+def test_client_supplied_foreign_branch_is_ignored():
+    """A branch id from another tenant in the body is ignored; payment uses
+    the processor's primary branch in the current tenant."""
     tenant_a = make_tenant("t_cross_pay_a")
     tenant_b = make_tenant("t_cross_pay_b")
     finance_a = make_finance_user("cross_pay_finance_a", tenant_a)
@@ -275,11 +313,14 @@ def test_cannot_pay_from_a_branch_belonging_to_another_tenant():
         branch_b_id = branch_b.id
 
     with schema_context(tenant_a.schema_name):
+        from apps.branches.models import BranchAuthorization
+        branch_a = Branch.objects.create(name="A HQ", branch_code="XA1", balance_usd=Decimal("500"))
+        BranchAuthorization.objects.create(branch=branch_a, user=finance_a)
         cr = make_approved_request(amount=Decimal("20"), requested_by=finance_a)
-        # Naming tenant B's branch while operating in tenant A's schema —
-        # Branch.objects is schema-scoped, so it simply won't resolve.
         resp = pay_request(finance_a, tenant_a, cr.id, {"branch": str(branch_b_id), "payment_method": "cash"})
-        assert resp.status_code == 404
+        assert resp.status_code == 200
+        cr.refresh_from_db()
+        assert cr.branch_id == branch_a.id
 
 
 # ── Concurrency ───────────────────────────────────────────────────────────

@@ -78,23 +78,36 @@ def test_deleting_a_referenced_file_type_sets_file_type_to_null():
         assert f.file_type is None
 
 
+def test_new_tenant_gets_clearance_file_type_catalog():
+    tenant = make_tenant("t_clr_type_seed")
+    with schema_context(tenant.schema_name):
+        names = set(ClearanceFileType.objects.values_list("name", flat=True))
+        assert {"Import", "Export", "Ex-bond", "Transit", "Bond", "Reexport"} <= names
+        exbond = ClearanceFileType.objects.get(name="Ex-bond")
+        assert exbond.skip_operations_stage is True
+        assert exbond.direct_to_finance_from_declaration is True
+        assert ClearanceSubFileType.objects.filter(clearance_file_type=exbond, name="Container").exists()
+        assert ClearanceSubFileType.objects.filter(clearance_file_type__name="Import", name="FCL").exists()
+
+
 def test_clearance_file_type_isolated_across_tenants():
     tenant_a = make_tenant("t_clr_type_iso_a")
     tenant_b = make_tenant("t_clr_type_iso_b")
     with schema_context(tenant_a.schema_name):
-        ClearanceFileType.objects.create(name="Import")
-        assert ClearanceFileType.objects.count() == 1
+        ClearanceFileType.objects.create(name="Special Lane")
+        assert ClearanceFileType.objects.filter(name="Special Lane").exists()
     with schema_context(tenant_b.schema_name):
-        assert ClearanceFileType.objects.count() == 0
+        assert not ClearanceFileType.objects.filter(name="Special Lane").exists()
+        assert ClearanceFileType.objects.filter(name="Import").exists()
 
 
 def test_clearance_file_type_crud_via_api():
     tenant = make_tenant("t_clr_type_api")
     staff = make_user("clr_type_api_staff", tenant)
     with schema_context(tenant.schema_name):
-        resp = call(ClearanceFileTypeViewSet, {"post": "create"}, staff, tenant, data={"name": "Export"})
+        resp = call(ClearanceFileTypeViewSet, {"post": "create"}, staff, tenant, data={"name": "Air Freight"})
         assert resp.status_code == 201, resp.data
-        assert ClearanceFileType.objects.filter(name="Export").exists()
+        assert ClearanceFileType.objects.filter(name="Air Freight").exists()
 
 
 def test_clearance_file_serializer_exposes_file_type_name():

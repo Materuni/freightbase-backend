@@ -15,7 +15,6 @@ class BulkPaymentBatchSerializer(serializers.ModelSerializer):
 class BulkPaymentSerializer(serializers.Serializer):
     """Input for POST /cash-requests/bulk-pay/."""
     cash_requests = serializers.PrimaryKeyRelatedField(queryset=CashRequest.objects.all(), many=True)
-    branch = serializers.UUIDField()
     payment_method = serializers.ChoiceField(choices=CashRequest.PAYMENT_METHOD, default="bank")
     total_charges = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, allow_null=True)
     reference_number = serializers.CharField(required=False, allow_blank=True, default="")

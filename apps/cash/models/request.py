@@ -59,10 +59,9 @@ class CashRequest(StatusModel):
     required_approval_levels = models.PositiveSmallIntegerField(default=1)
 
     # Set only by process_payment() — the branch that actually paid this
-    # request. Null until paid. Unlike Thosmamis (which auto-picks the
-    # payer's "first authorized branch"), the branch is chosen explicitly by
-    # whoever calls process_payment() — see
-    # docs/gap-closure/modules/08-cash-management/design.md §3.
+    # request. Null until paid. Auto-assigned from the processor's primary
+    # accessible branch (User.get_primary_branch), matching Thosmamis cashiers
+    # and finance HOD: no client-supplied branch on pay.
     branch = models.ForeignKey("branches.Branch", null=True, blank=True, on_delete=models.PROTECT, related_name="cash_requests")
 
     # Set only when paid as part of a bulk batch (Phase B) — lets a single

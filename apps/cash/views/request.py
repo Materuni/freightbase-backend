@@ -10,23 +10,23 @@ from rest_framework.response import Response
 from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
 from apps.branches.exceptions import InsufficientBalance
-from apps.branches.models import Branch
 from apps.cash.models import BulkPaymentBatch, CashRequest, CashSystemConfiguration
 from apps.cash.permissions import can_process_payment, can_approve_at_level, is_eligible_approver
 from apps.cash.serializers import BulkPaymentBatchSerializer, BulkPaymentSerializer, CashRequestSerializer
 
 
-def _resolve_authorized_branch(request, branch_id):
-    """Shared by pay/bulk_pay: look up `branch_id` and confirm the acting
-    user may operate in it. Returns (branch, error_response) — exactly one
-    of the two is non-None."""
-    if not branch_id:
-        return None, Response({"detail": "branch is required."}, status=400)
-    branch = Branch.objects.filter(pk=branch_id).first()
+def _payer_branch(request):
+    """Paying branch is the processor's primary accessible branch — cashiers
+    and finance HOD never pick one (Thosmamis get_primary_branch)."""
+    branch = request.user.get_primary_branch()
     if not branch:
-        return None, Response({"detail": "Branch not found."}, status=404)
-    if not getattr(request.user, "is_platform_admin", False) and not request.user.can_operate_in_branch(branch):
-        return None, Response({"detail": "You are not authorized to operate in this branch."}, status=403)
+        return None, Response(
+            {
+                "detail": "You must be assigned to a branch to process payments.",
+                "error_code": "NO_BRANCH_ASSIGNED",
+            },
+            status=400,
+        )
     return branch, None
 
 
@@ -91,16 +91,15 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def pay(self, request, pk=None):
-        """Validate the named branch's balance and debit it — the module's
-        actual core function (see docs/gap-closure/modules/08-cash-management/prd.md
-        §1). The branch is named explicitly in the request, not auto-picked
-        (see CashRequest.branch's docstring for why)."""
+        """Debit the processor's assigned branch — Thosmamis cashiers and
+        finance HOD never name a branch; it is auto-resolved via
+        User.get_primary_branch()."""
         cr = self.get_object()
 
         if not can_process_payment(request, cr):
             return Response({"detail": "You do not have permission to process this payment."}, status=403)
 
-        branch, error = _resolve_authorized_branch(request, request.data.get("branch"))
+        branch, error = _payer_branch(request)
         if error:
             return error
 
@@ -160,12 +159,13 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         if remaining <= 0:
             return Response({"can_process": False, "reason": "No remaining balance to pay on this request.", "error_code": "ALREADY_PAID"})
 
-        branch = None
-        branch_id = request.query_params.get("branch")
-        if branch_id:
-            branch, error = _resolve_authorized_branch(request, branch_id)
-            if error:
-                return Response({"can_process": False, "reason": "Branch not found or not authorized.", "error_code": "BRANCH_NOT_AUTHORIZED"})
+        branch, error = _payer_branch(request)
+        if error:
+            return Response({
+                "can_process": False,
+                "reason": "You must be assigned to a branch to process payments.",
+                "error_code": "NO_BRANCH_ASSIGNED",
+            })
 
         payment_method = request.query_params.get("payment_method") or cr.preferred_payment_method
 
@@ -186,8 +186,10 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             "remaining_balance": str(remaining), "amount_paid": str(cr.amount_paid), "approved_total": str(cr.amount_approved),
             "required_amount": str(required), "payment_method_evaluated": payment_method,
             "skips_branch_balance_check": not debits_branch_cash,
+            "branch_id": str(branch.id),
+            "branch_name": branch.name,
         }
-        if debits_branch_cash and branch:
+        if debits_branch_cash:
             available = branch.get_balance_by_currency(cr.currency)
             payload["available_balance"] = str(available)
             if available < required:
@@ -197,8 +199,6 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
                     "reason": f"Insufficient funds. Required: {cr.currency} {required}, Available: {cr.currency} {available}",
                     "error_code": "INSUFFICIENT_FUNDS", "max_payable_amount": str(max_payable),
                 })
-        elif debits_branch_cash and not branch:
-            payload.update({"can_process": None, "reason": "Name a branch (?branch=<id>) to check its balance."})
         return Response(payload)
 
     @action(detail=True, methods=["post"])
@@ -240,14 +240,14 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        branch, error = _resolve_authorized_branch(request, str(data["branch"]))
-        if error:
-            return error
-
         cash_requests = list(data["cash_requests"])
         for cr in cash_requests:
             if not can_process_payment(request, cr):
                 return Response({"detail": f"You do not have permission to pay {cr.request_number}."}, status=403)
+
+        branch, error = _payer_branch(request)
+        if error:
+            return error
 
         try:
             batch = BulkPaymentBatch.pay(

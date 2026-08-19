@@ -125,6 +125,38 @@ def test_get_accessible_branches_returns_only_managed_and_authorized():
         assert accessible == {"MGD", "AUTH"}
 
 
+def test_get_primary_branch_is_first_accessible_by_name():
+    tenant = make_tenant("t_primary_branch")
+    user = make_user("primary_branch_user")
+    with schema_context(tenant.schema_name):
+        Branch.objects.create(name="Zulu", branch_code="ZUL", manager=user)
+        Branch.objects.create(name="Alpha", branch_code="ALP")
+        BranchAuthorization.objects.create(branch=Branch.objects.get(branch_code="ALP"), user=user)
+        Branch.objects.create(name="Unrelated", branch_code="UNR")
+
+        primary = user.get_primary_branch()
+        assert primary is not None
+        assert primary.branch_code == "ALP"
+
+        outsider = make_user("no_branch_user")
+        assert outsider.get_primary_branch() is None
+
+
+def test_get_primary_branch_prefers_authorization_over_managed():
+    """Team → Users attaches a payment branch via BranchAuthorization; that
+    wins over being manager of a differently-named branch."""
+    tenant = make_tenant("t_primary_prefers_auth")
+    user = make_user("primary_prefers_auth_user")
+    with schema_context(tenant.schema_name):
+        Branch.objects.create(name="Alpha", branch_code="ALP2", manager=user)
+        assigned = Branch.objects.create(name="Zulu", branch_code="ZUL2")
+        BranchAuthorization.objects.create(branch=assigned, user=user)
+
+        primary = user.get_primary_branch()
+        assert primary is not None
+        assert primary.branch_code == "ZUL2"
+
+
 # ── Cross-tenant isolation ───────────────────────────────────────────────
 
 def test_branch_rows_isolated_across_tenant_schemas():

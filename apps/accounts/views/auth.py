@@ -18,6 +18,7 @@ from apps.accounts.models import Membership, LoginHandoff, User
 class RegisterTenantView(APIView):
     """Public self-service tenant sign-up (served on the apex)."""
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request):
         s = TenantRegistrationSerializer(data=request.data)
@@ -29,6 +30,7 @@ class CheckSubdomainView(APIView):
     """Live availability check for the register page's subdomain field —
     lets a user see exactly what their workspace URL will be before signing up."""
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     def get(self, request):
         from django.conf import settings
@@ -53,6 +55,7 @@ class ResolveWorkspaceView(APIView):
     handoff code. The frontend redirects to the right subdomain (auto if
     there's exactly one) to complete sign-in via HandoffLoginView."""
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request):
         s = ResolveWorkspaceSerializer(data=request.data)
@@ -69,6 +72,7 @@ class HandoffLoginView(APIView):
     subdomain. Response shape matches LoginView so the frontend handles both
     identically."""
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request):
         code = request.data.get("code")
