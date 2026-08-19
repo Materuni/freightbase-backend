@@ -4,6 +4,21 @@
 
 ---
 
+### 2026-08-19 — Cashier vs Head of Finance split; department on member invite/patch; User Management UI
+
+**Who/what:** agent, implementing User Management Thosmamis-parity (frontend Module 1 Phases D–E) plus the launch-scope simplification that had collapsed cashier and Head of Finance into one `finance` archetype.
+
+**What changed:**
+- New Membership archetype `cashier`. Existing `finance` members stay Head of Finance (they already approve). `User.is_finance()` / `IsFinance` now match `finance` **or** `cashier`. `User.is_head_of_finance()` / `IsHeadOfFinance` stay `finance` only. `can_process_payment` accepts either. Last-approver protection still covers only Head of Finance, not cashiers.
+- `MemberSerializer` now includes `department_id` / `department_name` / `department_category` / `job_category_id` / `job_category_name` from tenant-schema `DepartmentAssignment`. Invite and `PATCH /auth/team/<id>/` accept `archetype`, `department_id`, `job_category_id`.
+- Invite/patch authority aligned with bulk-update: Owner, Admin, **or HOD** (`IsOwnerOrHOD`), matching Thosmamis's MD-or-HOD user-admin gate. Last-owner / last-Head-of-Finance guards unchanged.
+
+**Frontend:** `/team` Users table (tabs, filters, invite/edit modals), `/team/departments` (CRUD + job categories tab), `/team/bulk`. Nav is a User Management dropdown, route-gated with `RequirePermission`.
+
+**Why not Django Groups:** still out of scope — role + archetype remains the one source of truth (`rules.md`). The improvement over Thosmamis is keeping that model while restoring cashier ≠ Head of Finance.
+
+---
+
 ### 2026-08-11 — Gap found and fixed during frontend Phase A: self-identity endpoints didn't return `archetype`
 
 **Who/what:** agent, working the frontend gap-closure program's Module 1 Phase A (`freightbase-frontend`), doing this module's mandatory re-verification pass before building against it.

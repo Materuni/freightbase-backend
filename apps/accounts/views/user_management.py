@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from apps.core.permissions import IsTenantMember, IsOwnerOrHOD
 from apps.accounts.models import Membership
-from apps.accounts.serializers import MemberSerializer
+from apps.accounts.serializers.team import apply_department_assignment, serialize_members
 
 
 class ChangePasswordView(APIView):
@@ -63,7 +63,7 @@ class UsersByDepartmentView(APIView):
         members = Membership.objects.select_related("user").filter(
             tenant=request.tenant, user_id__in=list(user_ids), status="active",
         )
-        return Response(MemberSerializer(members, many=True).data)
+        return Response(serialize_members(members))
 
 
 class UserBulkUpdateView(APIView):
@@ -129,7 +129,7 @@ class UserBulkUpdateView(APIView):
                 ).exclude(pk__in=demoted_ids).exists()
                 if not remaining:
                     return Response(
-                        {"detail": "This workspace needs at least one active Finance-archetype member — this update would leave none."},
+                        {"detail": "This workspace needs at least one active Head of Finance — this update would leave none."},
                         status=status.HTTP_400_BAD_REQUEST,
                     )
 
@@ -141,7 +141,6 @@ class UserBulkUpdateView(APIView):
                     m.archetype = new_archetype
                 m.save()
                 if department:
-                    from apps.departments.models import DepartmentAssignment
-                    DepartmentAssignment.objects.update_or_create(user=m.user, defaults={"department": department})
+                    apply_department_assignment(m.user, department)
 
-        return Response(MemberSerializer(memberships, many=True).data)
+        return Response(serialize_members(memberships))

@@ -73,6 +73,14 @@ def test_is_finance_and_is_head_of_finance_true_for_finance_archetype():
     assert user.is_head_of_finance(tenant) is True
 
 
+def test_cashier_is_finance_but_not_head_of_finance():
+    tenant = make_tenant("t_cashier")
+    user = make_user("cashier_user")
+    make_membership(user, tenant, role="staff", archetype="cashier")
+    assert user.is_finance(tenant) is True
+    assert user.is_head_of_finance(tenant) is False
+
+
 def test_is_head_of_finance_false_for_hod_archetype_alone():
     """A department head who isn't the finance archetype must not be able to
     approve branch transactions — Thosmamis's is_head_of_finance() requires
@@ -152,15 +160,18 @@ def test_is_owner_or_hod_denies_staff_and_viewer():
     assert perm.has_permission(request_for(viewer, tenant), None) is False
 
 
-def test_is_finance_allows_only_finance_archetype():
+def test_is_finance_allows_finance_and_cashier_archetypes():
     tenant = make_tenant("t_perm_finance")
     finance_user = make_user("perm_finance")
+    cashier_user = make_user("perm_cashier")
     hod_user = make_user("perm_finance_hod")
     make_membership(finance_user, tenant, role="staff", archetype="finance")
+    make_membership(cashier_user, tenant, role="staff", archetype="cashier")
     make_membership(hod_user, tenant, role="staff", archetype="hod")
 
     perm = IsFinance()
     assert perm.has_permission(request_for(finance_user, tenant), None) is True
+    assert perm.has_permission(request_for(cashier_user, tenant), None) is True
     assert perm.has_permission(request_for(hod_user, tenant), None) is False
 
 
@@ -185,6 +196,14 @@ def test_is_head_of_finance_allows_finance_archetype():
     make_membership(user, tenant, role="staff", archetype="finance")
 
     assert IsHeadOfFinance().has_permission(request_for(user, tenant), None) is True
+
+
+def test_is_head_of_finance_denies_cashier():
+    tenant = make_tenant("t_perm_hof_cashier")
+    user = make_user("perm_hof_cashier")
+    make_membership(user, tenant, role="staff", archetype="cashier")
+
+    assert IsHeadOfFinance().has_permission(request_for(user, tenant), None) is False
 
 
 def test_permission_classes_deny_when_membership_belongs_to_other_tenant():

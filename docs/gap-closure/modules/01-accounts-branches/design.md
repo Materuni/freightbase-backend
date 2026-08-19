@@ -44,19 +44,19 @@ Invalid transitions and their rejection behavior:
 
 ## 4. Role-archetype implementation (Phase A, 2026-08-09)
 
-`Membership` carries two independent fields: `role` (`owner`/`admin`/`staff`/`viewer` — workspace/team/billing management, pre-existing) and the new `archetype` (`none`/`hod`/`finance` — operational approval authority, this phase). They're independent so a person can be e.g. `role='owner'` *and* `archetype='finance'` at once — see the permission matrix's "unless also Head of Finance" note below, which only makes sense if role and archetype can combine.
+`Membership` carries two independent fields: `role` (`owner`/`admin`/`staff`/`viewer` — workspace/team/billing management, pre-existing) and `archetype` (`none`/`hod`/`finance`/`cashier` — operational job). They're independent so a person can be e.g. `role='owner'` *and* `archetype='finance'` at once — see the permission matrix's "unless also Head of Finance" note below.
 
 | Thosmamis concept | Freightbase equivalent |
 |---|---|
 | `job_title in ('MD', 'Managing Director')` | `Membership.role == 'owner'` (`User.is_md(tenant)`) |
-| `job_title in ('HOD', 'Head of Department')` | `Membership.archetype == 'hod'` (`User.is_hod(tenant)`) |
-| `job_title in ('ACCOUNTS', 'CASHIER')` | `Membership.archetype == 'finance'` (`User.is_finance(tenant)`) |
-| HOD **of the Finance department** (`is_hod()` AND `department.code in ('FIN','FINANCE')`) | `Membership.archetype == 'finance'` (`User.is_head_of_finance(tenant)`) — launch scope collapses the two-dimensional job_title × department check into one archetype value; see `rules.md`'s fixed-archetype decision. Not weakened: Owner/Admin do not get this for free. |
-| `core.permissions.IsMDorHOD` | `apps.core.permissions.IsOwnerOrHOD` — also includes `role == 'admin'`, since Freightbase already treats owner/admin as one management tier elsewhere (`TeamView._is_admin`) |
-| `core.permissions.IsAccountant` | `apps.core.permissions.IsFinance` |
-| (inline `is_head_of_finance()` check in `BranchTransactionApprovalView`) | `apps.core.permissions.IsHeadOfFinance` — kept as its own class, not an alias of `IsFinance`, so this specific non-configurable rule can diverge later without touching every other finance-gated view |
+| `job_title in ('HOD', 'Head of Department')` | `Membership.archetype == 'hod'` (`User.is_hod(tenant)`), scoped by `DepartmentAssignment` |
+| `job_title in ('ACCOUNTS', 'CASHIER')` | `Membership.archetype == 'cashier'` — included in `User.is_finance(tenant)` / `IsFinance` |
+| HOD **of the Finance department** (`is_hod()` AND `department.code in ('FIN','FINANCE')`) | `Membership.archetype == 'finance'` (`User.is_head_of_finance(tenant)`) — a dedicated archetype so a cashier can pay without also being the final approver. Owner/Admin do not get this for free. |
+| `core.permissions.IsMDorHOD` | `apps.core.permissions.IsOwnerOrHOD` — also includes `role == 'admin'` |
+| `core.permissions.IsAccountant` | `apps.core.permissions.IsFinance` (`finance` or `cashier`) |
+| (inline `is_head_of_finance()` check in `BranchTransactionApprovalView`) | `apps.core.permissions.IsHeadOfFinance` — `finance` only, not cashiers |
 
-All four `User` methods (`is_md`, `is_hod`, `is_finance`, `is_head_of_finance`) take an explicit `tenant` argument and resolve a fresh `Membership.objects.filter(user=self, tenant=tenant, status='active')` lookup — no caching, no global "is this user an HOD anywhere" shortcut, per the tenant-isolation requirement in `architecture.md` §3. `archetype` is settable via the existing `TeamMemberView.patch()` (owner/admin only), the same endpoint that manages `role`.
+All four `User` methods (`is_md`, `is_hod`, `is_finance`, `is_head_of_finance`) take an explicit `tenant` argument and resolve a fresh `Membership.objects.filter(user=self, tenant=tenant, status='active')` lookup — no caching, no global "is this user an HOD anywhere" shortcut, per the tenant-isolation requirement in `architecture.md` §3. Invite/patch of members is Owner/Admin/HOD (`IsOwnerOrHOD`). `archetype` and department assignment are settable via `TeamMemberView.patch()` and invite.
 
 ## 5. Permission matrix
 

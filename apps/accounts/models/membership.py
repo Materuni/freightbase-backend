@@ -26,7 +26,8 @@ class Membership(StatusModel):
     ARCHETYPE_CHOICES = [
         ("none", "None"),
         ("hod", "Head of Department"),
-        ("finance", "Finance"),
+        ("finance", "Head of Finance"),
+        ("cashier", "Cashier"),
     ]
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="memberships")

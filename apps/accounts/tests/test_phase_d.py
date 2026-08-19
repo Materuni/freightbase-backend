@@ -14,7 +14,7 @@ from apps.accounts.models import Membership, User
 from apps.accounts.views.auth import (
     LogoutView, PasswordResetConfirmView, PasswordResetRequestView, VerifyTokenView,
 )
-from apps.accounts.views.team import TeamMemberView
+from apps.accounts.views.team import TeamMemberView, TeamView
 from apps.accounts.views.user_management import (
     ChangePasswordView, UserBulkUpdateView, UserRoleOptionsView, UsersByDepartmentView,
 )
@@ -337,4 +337,108 @@ def test_role_options_returns_role_and_archetype_choices():
     role_values = {r["value"] for r in resp.data["roles"]}
     archetype_values = {a["value"] for a in resp.data["archetypes"]}
     assert {"owner", "admin", "staff", "viewer"} <= role_values
-    assert {"none", "hod", "finance"} <= archetype_values
+    assert {"none", "hod", "finance", "cashier"} <= archetype_values
+
+
+def test_hod_can_invite_and_staff_cannot():
+    tenant = make_tenant("t_hod_invite")
+    hod = make_user("hod_invite_hod")
+    make_membership(hod, tenant, archetype="hod")
+    staff = make_user("hod_invite_staff")
+    make_membership(staff, tenant)
+    newcomer = make_user("hod_invite_newcomer")
+
+    with schema_context(tenant.schema_name):
+        denied = call(TeamView, {"post": "post"}, staff, tenant, data={
+            "email": newcomer.email, "role": "staff",
+        })
+        assert denied.status_code == 403
+
+        allowed = call(TeamView, {"post": "post"}, hod, tenant, data={
+            "email": newcomer.email, "role": "staff", "archetype": "cashier",
+        })
+        assert allowed.status_code == 201
+        assert allowed.data["archetype"] == "cashier"
+        assert allowed.data["email"] == newcomer.email
+
+
+def test_invite_and_patch_assign_department():
+    tenant = make_tenant("t_invite_dept")
+    owner = make_user("invite_dept_owner")
+    make_membership(owner, tenant, role="owner")
+    newcomer = make_user("invite_dept_newcomer")
+
+    with schema_context(tenant.schema_name):
+        from apps.departments.models import Department, DepartmentAssignment, JobCategory
+        dept = Department.objects.create(name="Finance", code="FIN", category="finance")
+        job = JobCategory.objects.create(name="Cashier", department=dept)
+
+        invite = call(TeamView, {"post": "post"}, owner, tenant, data={
+            "email": newcomer.email, "role": "staff", "archetype": "cashier",
+            "department_id": str(dept.id), "job_category_id": str(job.id),
+        })
+        assert invite.status_code == 201
+        assert invite.data["department_name"] == "Finance"
+        assert invite.data["job_category_name"] == "Cashier"
+        assert DepartmentAssignment.objects.get(user=newcomer).department_id == dept.id
+
+        membership_id = invite.data["id"]
+        ops = Department.objects.create(name="Operations", code="OPS", category="operations")
+        patched = call(TeamMemberView, {"patch": "patch"}, owner, tenant, pk=membership_id, data={
+            "department_id": str(ops.id), "archetype": "hod",
+        })
+        assert patched.status_code == 200
+        assert patched.data["department_name"] == "Operations"
+        assert patched.data["archetype"] == "hod"
+
+
+def test_invite_and_patch_assign_branch():
+    tenant = make_tenant("t_invite_branch")
+    owner = make_user("invite_branch_owner")
+    make_membership(owner, tenant, role="owner")
+    newcomer = make_user("invite_branch_newcomer")
+
+    with schema_context(tenant.schema_name):
+        from apps.branches.models import Branch, BranchAuthorization
+        hq = Branch.objects.create(name="HQ", branch_code="TM1")
+        other = Branch.objects.create(name="Warehouse", branch_code="TM2")
+
+        invite = call(TeamView, {"post": "post"}, owner, tenant, data={
+            "email": newcomer.email, "role": "staff", "archetype": "cashier",
+            "branch_id": str(hq.id),
+        })
+        assert invite.status_code == 201
+        assert invite.data["branch_id"] == str(hq.id)
+        assert invite.data["branch_name"] == "HQ"
+        assert BranchAuthorization.objects.filter(user=newcomer, branch=hq).exists()
+
+        membership_id = invite.data["id"]
+        patched = call(TeamMemberView, {"patch": "patch"}, owner, tenant, pk=membership_id, data={
+            "branch_id": str(other.id),
+        })
+        assert patched.status_code == 200
+        assert patched.data["branch_name"] == "Warehouse"
+        assert not BranchAuthorization.objects.filter(user=newcomer, branch=hq).exists()
+        assert BranchAuthorization.objects.filter(user=newcomer, branch=other).exists()
+
+        cleared = call(TeamMemberView, {"patch": "patch"}, owner, tenant, pk=membership_id, data={
+            "branch_id": None,
+        })
+        assert cleared.status_code == 200
+        assert cleared.data["branch_id"] is None
+        assert not BranchAuthorization.objects.filter(user=newcomer).exists()
+
+
+def test_can_suspend_the_only_cashier():
+    """Cashiers are not last-approver protected — only Head of Finance is."""
+    tenant = make_tenant("t_last_cashier")
+    owner = make_user("last_cashier_owner")
+    make_membership(owner, tenant, role="owner")
+    cashier = make_user("last_cashier_member")
+    cashier_membership = make_membership(cashier, tenant, archetype="cashier")
+
+    with schema_context(tenant.schema_name):
+        resp = call(TeamMemberView, {"patch": "patch"}, owner, tenant, pk=cashier_membership.pk, data={"status": "suspended"})
+    assert resp.status_code == 200
+    cashier_membership.refresh_from_db()
+    assert cashier_membership.status == "suspended"

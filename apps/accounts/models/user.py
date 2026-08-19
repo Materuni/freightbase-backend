@@ -45,9 +45,13 @@ class User(AbstractUser, UUIDModel):
         return bool(m and m.archetype == "hod")
 
     def is_finance(self, tenant):
-        """Finance-equivalent for `tenant` (Thosmamis's ACCOUNTS/CASHIER job titles)."""
+        """Finance staff for `tenant` — Head of Finance or Cashier.
+
+        Mirrors Thosmamis's `is_finance()` (ACCOUNTS/CASHIER, or the finance
+        department). Approval authority is `is_head_of_finance`, not this.
+        """
         m = self._membership_for(tenant)
-        return bool(m and m.archetype == "finance")
+        return bool(m and m.archetype in ("finance", "cashier"))
 
     def can_operate_in_branch(self, branch):
         """Whether this user may operate in `branch` (payments, approvals).
@@ -73,14 +77,28 @@ class User(AbstractUser, UUIDModel):
         authorized = Branch.objects.filter(authorized_users__user=self)
         return (managed | authorized).distinct()
 
+    def get_primary_branch(self):
+        """Paying branch for cash disbursements — the branch attached on
+        the user account (BranchAuthorization), matching Team → Users.
+        Falls back to a managed branch if none is assigned. Ordered by
+        name so the pick is stable when a user can operate in more than one."""
+        from apps.branches.models import Branch, BranchAuthorization
+
+        auth = (
+            BranchAuthorization.objects.select_related("branch")
+            .filter(user=self)
+            .order_by("branch__name")
+            .first()
+        )
+        if auth:
+            return auth.branch
+        return Branch.objects.filter(manager=self).order_by("name").first()
+
     def is_head_of_finance(self, tenant):
-        """Final approver for branch transactions (and, later, cash/fuel
-        requests) at `tenant`. Thosmamis derives this from HOD-of-the-Finance-
-        department (job_title='HOD' AND department.code in ('FIN','FINANCE'));
-        Freightbase's launch scope collapses that two-dimensional check into
-        the single 'finance' archetype (see rules.md's fixed-archetype
-        decision) — holding the archetype directly grants this authority, no
-        separate department model required. Single fixed rule, not weakened
-        by role: Owner/Admin do NOT get this for free (see design.md §4)."""
+        """Final approver for branch transactions (and cash/fuel requests)
+        at `tenant`. Thosmamis derives this from HOD-of-the-Finance-department.
+        Freightbase uses the dedicated `finance` archetype so a Cashier
+        (`cashier`) can process payments without also being the approver.
+        Owner/Admin do NOT get this for free (see design.md §4)."""
         m = self._membership_for(tenant)
         return bool(m and m.archetype == "finance")

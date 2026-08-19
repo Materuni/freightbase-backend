@@ -1,5 +1,7 @@
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from apps.core.mixins import TenantScopedMixin
@@ -11,6 +13,9 @@ from apps.fleet.serializers import DriverSerializer
 class DriverViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = DriverSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
+    filter_backends = [DjangoFilterBackend, SearchFilter]
+    filterset_fields = ["driver_status", "status"]
+    search_fields = ["full_name", "license_number", "phone"]
 
     def get_queryset(self):
         return Driver.internal.all()

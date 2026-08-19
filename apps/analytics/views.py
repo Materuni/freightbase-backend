@@ -93,6 +93,9 @@ class AnalyticsView(APIView):
                 "chassis_released": chassis_totals["released"] or 0,
                 "chassis_exited": chassis_totals["exited"] or 0,
                 "cash_requests_pending": cash_requests.filter(approval_status="pending").count(),
+                "cash_requests_unpaid": cash_requests.filter(
+                    approval_status="approved", payment_status__in=["not_paid", "partially_paid"],
+                ).count(),
                 "cash_amount_approved": _f(cash_requests.aggregate(s=Sum("amount_approved"))["s"]),
                 "cash_amount_paid": _f(cash_requests.aggregate(s=Sum("amount_paid"))["s"]),
                 "container_deposits_held": _f(deposits.exclude(deposit_status="refunded").aggregate(s=Sum("amount"))["s"]),

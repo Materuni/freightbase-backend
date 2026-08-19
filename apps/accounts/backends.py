@@ -16,6 +16,10 @@ class EmailBackend(ModelBackend):
             user = User.objects.get(email__iexact=email)
         except User.DoesNotExist:
             return None
+        except User.MultipleObjectsReturned:
+            user = User.objects.filter(email__iexact=email).order_by("date_joined").first()
+            if user is None:
+                return None
         if user.check_password(password) and self.user_can_authenticate(user):
             return user
         return None

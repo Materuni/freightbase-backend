@@ -82,6 +82,55 @@ def test_client_update_extended_fields():
         assert client.import_license_number == "IL-9"
 
 
+def test_client_patch_status_active_and_suspended():
+    tenant = make_tenant("t_client_status_patch")
+    staff = make_user("client_status_staff", tenant)
+    with schema_context(tenant.schema_name):
+        client = Client.objects.create(name="Status Co")
+        resp = call(
+            ClientViewSet, {"patch": "partial_update"}, staff, tenant, pk=client.id,
+            data={"status": "suspended"},
+        )
+        assert resp.status_code == 200, resp.data
+        client.refresh_from_db()
+        assert client.status == "suspended"
+
+        resp = call(
+            ClientViewSet, {"patch": "partial_update"}, staff, tenant, pk=client.id,
+            data={"status": "active"},
+        )
+        assert resp.status_code == 200, resp.data
+        client.refresh_from_db()
+        assert client.status == "active"
+
+
+def test_client_patch_cannot_set_deleted_status():
+    tenant = make_tenant("t_client_status_deleted")
+    staff = make_user("client_status_del_staff", tenant)
+    with schema_context(tenant.schema_name):
+        client = Client.objects.create(name="Keep Alive Co")
+        resp = call(
+            ClientViewSet, {"patch": "partial_update"}, staff, tenant, pk=client.id,
+            data={"status": "deleted"},
+        )
+        assert resp.status_code == 400
+        client.refresh_from_db()
+        assert client.status == "active"
+
+
+def test_client_create_ignores_status_payload():
+    tenant = make_tenant("t_client_create_status")
+    staff = make_user("client_create_status_staff", tenant)
+    with schema_context(tenant.schema_name):
+        resp = call(
+            ClientViewSet, {"post": "create"}, staff, tenant,
+            data={"name": "New Active Co", "status": "suspended"},
+        )
+        assert resp.status_code == 201, resp.data
+        client = Client.objects.get()
+        assert client.status == "active"
+
+
 def test_client_soft_delete_via_viewset():
     tenant = make_tenant("t_client_delete")
     staff = make_user("client_delete_staff", tenant)
