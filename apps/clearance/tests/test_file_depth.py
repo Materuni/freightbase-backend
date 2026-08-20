@@ -13,6 +13,7 @@ from apps.accounts.models import Membership, User
 from apps.directory.models import Client
 from apps.clearance.models import ClearanceFile, ClearanceFileType
 from apps.clearance.views.clearance_files import ClearanceFileViewSet
+from apps.departments.models import Department, DepartmentAssignment
 from apps.tenants.models import Tenant
 
 pytestmark = pytest.mark.django_db
@@ -80,13 +81,15 @@ def test_file_number_not_writable_via_serializer():
     tenant = make_tenant("t_clr_number_readonly")
     staff = make_user("clr_number_staff", tenant)
     with schema_context(tenant.schema_name):
+        decl = Department.objects.get(name="Declaration")
+        DepartmentAssignment.objects.create(user=staff, department=decl, is_home=True, seat="staff")
         f = make_file_no_number()
         original = f.file_number
         resp = call(
             ClearanceFileViewSet, {"patch": "partial_update"}, staff, tenant, pk=f.id,
             data={"file_number": "CF-HACKED-0001"},
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.data
         f.refresh_from_db()
         assert f.file_number == original  # ignored, not applied
 
@@ -192,6 +195,8 @@ def test_file_reference_fields_not_writable_via_plain_patch():
     tenant = make_tenant("t_clr_refs_plain_patch")
     holder = make_user("clr_refs_holder4", tenant)
     with schema_context(tenant.schema_name):
+        decl = Department.objects.get(name="Declaration")
+        DepartmentAssignment.objects.create(user=holder, department=decl, is_home=True, seat="staff")
         f = make_file_no_number()
         f.assign(holder)
 

@@ -81,3 +81,22 @@ def test_clearance_file_list_exposes_latest_clearance_status():
         row = next(item for item in resp.data["results"] if item["id"] == str(f.id))
         assert row["file_status"] == "Assigned"
         assert row["latest_clearance_status"] == "RELEASED"
+
+
+def test_new_tenant_gets_thosma_status_catalog():
+    tenant = make_tenant("t_cf_status_seed")
+    with schema_context(tenant.schema_name):
+        names = set(
+            ClearanceStatusCatalog.internal.filter(department_type="Declaration").values_list("name", flat=True)
+        )
+        assert {"AWAIT ASSESSMENT", "ASSESSMENT ISSUED", "ASSESSMENT ISSUED ACCEPTED", "RELEASED"} <= names
+        ops = set(
+            ClearanceStatusCatalog.internal.filter(department_type="Operation").values_list("name", flat=True)
+        )
+        assert {"UNDER VERIFICATION", "RELEASED AWAIT DELIVERY", "DELIVERED"} <= ops
+        finance = list(
+            ClearanceStatusCatalog.internal.filter(department_type="Finance")
+            .order_by("sort_order")
+            .values_list("name", flat=True)
+        )
+        assert finance[:3] == ["PENDING", "APPROVED", "REJECTED"]

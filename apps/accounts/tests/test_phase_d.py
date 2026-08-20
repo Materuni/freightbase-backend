@@ -10,11 +10,12 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import RefreshToken
 import pytest
 
-from apps.accounts.models import Membership, User
+from apps.accounts.models import Membership, User, WorkspaceInvite
 from apps.accounts.views.auth import (
     LogoutView, PasswordResetConfirmView, PasswordResetRequestView, VerifyTokenView,
 )
-from apps.accounts.views.team import TeamMemberView, TeamView
+from apps.accounts.views.invite import InviteAcceptView, InvitePreviewView
+from apps.accounts.views.team import TeamInviteView, TeamMemberView, TeamView
 from apps.accounts.views.user_management import (
     ChangePasswordView, UserBulkUpdateView, UserRoleOptionsView, UsersByDepartmentView,
 )
@@ -40,7 +41,11 @@ def call(view_cls, method_map, user=None, tenant=None, pk=None, data=None, authe
     view here is a plain APIView (not a ViewSet), so as_view() takes no
     dict argument the way a ViewSet's does."""
     http_method = list(method_map)[0]
-    req = getattr(APIRequestFactory(), http_method)("/", data or {}, format="json")
+    factory = APIRequestFactory()
+    if http_method == "get":
+        req = factory.get("/", data or {})
+    else:
+        req = getattr(factory, http_method)("/", data or {}, format="json")
     if tenant is not None:
         req.tenant = tenant
     if authenticated and user is not None:
@@ -338,6 +343,7 @@ def test_role_options_returns_role_and_archetype_choices():
     archetype_values = {a["value"] for a in resp.data["archetypes"]}
     assert {"owner", "admin", "staff", "viewer"} <= role_values
     assert {"none", "hod", "finance", "cashier"} <= archetype_values
+    assert "accountant" not in archetype_values
 
 
 def test_hod_can_invite_and_staff_cannot():
@@ -371,7 +377,7 @@ def test_invite_and_patch_assign_department():
     with schema_context(tenant.schema_name):
         from apps.departments.models import Department, DepartmentAssignment, JobCategory
         dept = Department.objects.get(name="Finance")
-        job = JobCategory.objects.create(name="Cashier", department=dept)
+        job = JobCategory.objects.get(name="Cashier", department=dept)
 
         invite = call(TeamView, {"post": "post"}, owner, tenant, data={
             "email": newcomer.email, "role": "staff", "archetype": "cashier",
@@ -390,6 +396,69 @@ def test_invite_and_patch_assign_department():
         assert patched.status_code == 200
         assert patched.data["department_name"] == "Operations"
         assert patched.data["archetype"] == "hod"
+
+
+def test_invite_home_and_extra_department_seats():
+    tenant = make_tenant("t_invite_seats")
+    owner = make_user("invite_seats_owner")
+    make_membership(owner, tenant, role="owner")
+    newcomer = make_user("invite_seats_newcomer")
+
+    with schema_context(tenant.schema_name):
+        from apps.departments.models import Department, DepartmentAssignment
+        decl = Department.objects.get(name="Declaration")
+        ops = Department.objects.get(name="Operations")
+        invite = call(TeamView, {"post": "post"}, owner, tenant, data={
+            "email": newcomer.email,
+            "role": "staff",
+            "home_department_id": str(decl.id),
+            "home_seat": "head",
+            "extra_assignments": [{"department_id": str(ops.id), "seat": "head"}],
+        })
+        assert invite.status_code == 201, invite.data
+        assert invite.data["home_seat"] == "head"
+        assert invite.data["department_name"] == "Declaration"
+        assert invite.data["archetype"] == "hod"
+        extras = [a for a in invite.data["assignments"] if not a["is_home"]]
+        assert len(extras) == 1
+        assert extras[0]["department_name"] == "Operations"
+        assert extras[0]["seat"] == "staff"
+        assert DepartmentAssignment.objects.filter(user=newcomer).count() == 2
+        extra_row = DepartmentAssignment.objects.get(user=newcomer, is_home=False)
+        assert extra_row.seat == "staff"
+
+
+def test_patch_extras_keeps_existing_can_pay():
+    tenant = make_tenant("t_patch_keep_pay")
+    owner = make_user("patch_keep_pay_owner")
+    make_membership(owner, tenant, role="owner")
+    newcomer = make_user("patch_keep_pay_newcomer")
+
+    with schema_context(tenant.schema_name):
+        from apps.departments.models import Department, DepartmentAssignment
+        finance = Department.objects.get(name="Finance")
+        ops = Department.objects.get(name="Operations")
+        invite = call(TeamView, {"post": "post"}, owner, tenant, data={
+            "email": newcomer.email,
+            "role": "staff",
+            "home_department_id": str(finance.id),
+            "home_seat": "staff",
+            "can_pay": True,
+        })
+        assert invite.status_code == 201, invite.data
+        assert invite.data["can_pay"] is True
+        patched = call(TeamMemberView, {"patch": "patch"}, owner, tenant, pk=invite.data["id"], data={
+            "home_department_id": str(finance.id),
+            "home_seat": "staff",
+            "extra_assignments": [{"department_id": str(ops.id), "seat": "head"}],
+        })
+        assert patched.status_code == 200, patched.data
+        assert patched.data["can_pay"] is True
+        extras = [a for a in patched.data["assignments"] if not a["is_home"]]
+        assert extras[0]["department_name"] == "Operations"
+        assert extras[0]["seat"] == "staff"
+        home = DepartmentAssignment.objects.get(user=newcomer, is_home=True)
+        assert home.can_pay is True
 
 
 def test_invite_and_patch_assign_branch():
@@ -442,3 +511,154 @@ def test_can_suspend_the_only_cashier():
     assert resp.status_code == 200
     cashier_membership.refresh_from_db()
     assert cashier_membership.status == "suspended"
+
+
+def test_invite_job_title_derives_can_pay():
+    tenant = make_tenant("t_invite_job_pay")
+    owner = make_user("invite_job_pay_owner")
+    make_membership(owner, tenant, role="owner")
+    cashier_user = make_user("invite_job_pay_cashier")
+    accountant_user = make_user("invite_job_pay_acct")
+
+    with schema_context(tenant.schema_name):
+        from apps.departments.models import Department, JobCategory
+        finance = Department.objects.get(name="Finance")
+        cashier_job = JobCategory.objects.get(department=finance, name="Cashier")
+        accountant_job = JobCategory.objects.get(department=finance, name="Accountant")
+
+        cashier_invite = call(TeamView, {"post": "post"}, owner, tenant, data={
+            "email": cashier_user.email,
+            "role": "staff",
+            "home_department_id": str(finance.id),
+            "home_seat": "staff",
+            "job_category_id": str(cashier_job.id),
+        })
+        assert cashier_invite.status_code == 201, cashier_invite.data
+        assert cashier_invite.data["job_category_name"] == "Cashier"
+        assert cashier_invite.data["can_pay"] is True
+        assert cashier_invite.data["archetype"] == "cashier"
+
+        accountant_invite = call(TeamView, {"post": "post"}, owner, tenant, data={
+            "email": accountant_user.email,
+            "role": "staff",
+            "home_department_id": str(finance.id),
+            "home_seat": "staff",
+            "job_category_id": str(accountant_job.id),
+        })
+        assert accountant_invite.status_code == 201, accountant_invite.data
+        assert accountant_invite.data["job_category_name"] == "Accountant"
+        assert accountant_invite.data["can_pay"] is False
+        assert accountant_invite.data["archetype"] == "none"
+
+
+def test_invite_unknown_email_creates_pending_invite_not_user():
+    tenant = make_tenant("t_invite_pending")
+    owner = make_user("invite_pending_owner")
+    make_membership(owner, tenant, role="owner")
+
+    with schema_context(tenant.schema_name):
+        resp = call(TeamView, {"post": "post"}, owner, tenant, data={
+            "email": "brand-new-invitee@example.com", "role": "staff",
+        })
+    assert resp.status_code == 201, resp.data
+    assert resp.data["status"] == "invited"
+    assert resp.data["email"] == "brand-new-invitee@example.com"
+    assert resp.data["invite_code"]
+    assert not User.objects.filter(email__iexact="brand-new-invitee@example.com").exists()
+    invite = WorkspaceInvite.objects.get(code=resp.data["invite_code"])
+    assert invite.tenant_id == tenant.id
+    assert invite.is_valid
+
+
+def test_accept_invite_creates_user_membership_and_handoff():
+    tenant = make_tenant("t_invite_accept")
+    owner = make_user("invite_accept_owner")
+    make_membership(owner, tenant, role="owner")
+
+    with schema_context(tenant.schema_name):
+        from apps.departments.models import Department
+        decl = Department.objects.get(name="Declaration")
+        invited = call(TeamView, {"post": "post"}, owner, tenant, data={
+            "email": "accept.me@example.com",
+            "role": "staff",
+            "home_department_id": str(decl.id),
+            "home_seat": "head",
+        })
+    assert invited.status_code == 201, invited.data
+    code = invited.data["invite_code"]
+
+    preview = call(InvitePreviewView, {"get": "get"}, authenticated=False, data={"code": code})
+    assert preview.status_code == 200
+    assert preview.data["email"] == "accept.me@example.com"
+    assert preview.data["needs_account"] is True
+    assert preview.data["tenant_name"] == tenant.name
+
+    accepted = call(InviteAcceptView, {"post": "post"}, authenticated=False, data={
+        "code": code,
+        "first_name": "Asha",
+        "last_name": "Mwinyi",
+        "password": "InvitePass-4567",
+    })
+    assert accepted.status_code == 201, accepted.data
+    assert accepted.data["handoff_code"]
+    user = User.objects.get(email="accept.me@example.com")
+    assert user.first_name == "Asha"
+    assert user.check_password("InvitePass-4567")
+    membership = Membership.objects.get(user=user, tenant=tenant)
+    assert membership.status == "active"
+    assert membership.role == "staff"
+    with schema_context(tenant.schema_name):
+        from apps.departments.models import DepartmentAssignment
+        assignment = DepartmentAssignment.objects.get(user=user, is_home=True)
+        assert assignment.department.name == "Declaration"
+        assert assignment.seat == "head"
+    invite = WorkspaceInvite.objects.get(code=code)
+    assert invite.accepted_at is not None
+
+
+def test_expired_or_unknown_invite_cannot_be_accepted():
+    resp = call(InvitePreviewView, {"get": "get"}, authenticated=False, data={"code": "not-a-real-code"})
+    assert resp.status_code == 400
+    denied = call(InviteAcceptView, {"post": "post"}, authenticated=False, data={
+        "code": "not-a-real-code",
+        "first_name": "Asha",
+        "last_name": "Mwinyi",
+        "password": "InvitePass-4567",
+    })
+    assert denied.status_code == 400
+
+
+def test_reinvite_refreshes_pending_invite_and_list_includes_it():
+    tenant = make_tenant("t_invite_refresh")
+    owner = make_user("invite_refresh_owner")
+    make_membership(owner, tenant, role="owner")
+    staff = make_user("invite_refresh_staff")
+    make_membership(staff, tenant)
+
+    with schema_context(tenant.schema_name):
+        first = call(TeamView, {"post": "post"}, owner, tenant, data={
+            "email": "refresh.me@example.com", "role": "staff",
+        })
+        assert first.status_code == 201
+        old_code = first.data["invite_code"]
+        second = call(TeamView, {"post": "post"}, owner, tenant, data={
+            "email": "refresh.me@example.com", "role": "admin",
+        })
+        assert second.status_code == 201
+        assert second.data["invite_code"] != old_code
+        assert second.data["role"] == "admin"
+        assert WorkspaceInvite.objects.filter(email="refresh.me@example.com", tenant=tenant).count() == 1
+
+        listed = call(TeamView, {"get": "get"}, owner, tenant)
+        invited_rows = [row for row in listed.data if row["status"] == "invited"]
+        assert len(invited_rows) == 1
+        assert invited_rows[0]["invite_code"]
+
+        as_staff = call(TeamView, {"get": "get"}, staff, tenant)
+        staff_invited = [row for row in as_staff.data if row["status"] == "invited"]
+        assert len(staff_invited) == 1
+        assert staff_invited[0]["invite_code"] is None
+
+        revoked = call(TeamInviteView, {"delete": "delete"}, owner, tenant, pk=second.data["id"])
+        assert revoked.status_code == 204
+        assert not WorkspaceInvite.objects.pending().filter(tenant=tenant).exists()

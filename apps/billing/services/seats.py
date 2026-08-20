@@ -1,6 +1,8 @@
 def seats_used(tenant) -> int:
-    from apps.accounts.models import Membership
-    return Membership.objects.filter(tenant=tenant, status="active").count()
+    from apps.accounts.models import Membership, WorkspaceInvite
+    members = Membership.objects.filter(tenant=tenant, status="active").count()
+    pending = WorkspaceInvite.objects.pending().filter(tenant=tenant).count()
+    return members + pending
 
 
 def can_add_seat(tenant) -> tuple[bool, str]:

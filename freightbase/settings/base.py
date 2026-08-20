@@ -4,7 +4,7 @@ from decouple import config
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-SECRET_KEY = config("SECRET_KEY", default="dev-insecure-change-me")
+SECRET_KEY = config("SECRET_KEY", default="dev-insecure-change-me-at-least-32-bytes")
 DEBUG = config("DEBUG", default=False, cast=bool)
 BASE_DOMAIN = config("BASE_DOMAIN", default="localhost")
 # Leading-dot entries match every subdomain (Django host-matching), so each

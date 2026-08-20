@@ -50,6 +50,7 @@ class UserRoleOptionsView(APIView):
         return Response({
             "roles": [{"value": v, "label": l} for v, l in Membership.ROLE_CHOICES],
             "archetypes": [{"value": v, "label": l} for v, l in Membership.ARCHETYPE_CHOICES],
+            "seats": [{"value": "staff", "label": "Staff"}, {"value": "head", "label": "Head of department"}],
         })
 
 

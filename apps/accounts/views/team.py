@@ -4,10 +4,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.permissions import IsOwnerOrHOD, IsTenantMember
-from apps.accounts.models import Membership
+from apps.accounts.models import Membership, WorkspaceInvite
 from apps.accounts.serializers.team import (
     InviteMemberSerializer, apply_branch_assignment, apply_department_assignment,
-    resolve_branch, resolve_department_assignment, serialize_member, serialize_members,
+    resolve_branch, resolve_department, resolve_department_assignment,
+    serialize_invite, serialize_member, serialize_members,
 )
 
 
@@ -25,7 +26,11 @@ class TeamView(APIView):
 
     def get(self, request):
         members = Membership.objects.select_related("user").filter(tenant=request.tenant).order_by("created_at")
-        return Response(_serialize_members(members))
+        rows = list(_serialize_members(members))
+        include_code = IsOwnerOrHOD().has_permission(request, self)
+        for invite in WorkspaceInvite.objects.pending().filter(tenant=request.tenant).order_by("created_at"):
+            rows.append(serialize_invite(invite, include_code=include_code))
+        return Response(rows)
 
     def post(self, request):
         if not IsOwnerOrHOD().has_permission(request, self):
@@ -39,10 +44,15 @@ class TeamView(APIView):
                 status=status.HTTP_402_PAYMENT_REQUIRED,
             )
 
-        s = InviteMemberSerializer(data=request.data, context={"tenant": request.tenant})
+        s = InviteMemberSerializer(
+            data=request.data,
+            context={"tenant": request.tenant, "invited_by": request.user},
+        )
         s.is_valid(raise_exception=True)
-        member = s.save()
-        return Response(_serialize_member(member), status=status.HTTP_201_CREATED)
+        created = s.save()
+        if isinstance(created, WorkspaceInvite):
+            return Response(serialize_invite(created, include_code=True), status=status.HTTP_201_CREATED)
+        return Response(_serialize_member(created), status=status.HTTP_201_CREATED)
 
 
 class TeamMemberView(APIView):
@@ -90,6 +100,19 @@ class TeamMemberView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        seat_keys = ("home_department_id", "home_seat", "extra_assignments", "can_pay", "job_category_id")
+        has_seat_payload = any(k in request.data for k in seat_keys)
+        extras_payload = []
+        if has_seat_payload:
+            for extra in request.data.get("extra_assignments") or []:
+                extra_dept = resolve_department(extra.get("department_id"), field="extra_assignments")
+                if extra_dept is None:
+                    continue
+                row = {"department": extra_dept, "seat": "staff"}
+                if "can_pay" in extra:
+                    row["can_pay"] = bool(extra.get("can_pay"))
+                extras_payload.append(row)
+
         # Last-approver protection: Head of Finance (`finance`) is the only
         # way to approve a branch transaction. Cashiers are not protected
         # this way — losing the last cashier does not block approvals.
@@ -97,6 +120,30 @@ class TeamMemberView(APIView):
             m.archetype == "finance" and m.status == "active"
             and ((new_status == "suspended") or (new_archetype and new_archetype != "finance"))
         )
+        if has_seat_payload and m.archetype == "finance" and m.status == "active" and new_status != "suspended":
+            from apps.departments.models.assignment import (
+                DepartmentAssignment, archetype_from_assignments,
+            )
+            home_id = request.data.get("home_department_id") or request.data.get("department_id")
+            if not home_id:
+                loses_finance_archetype = True
+            else:
+                home_dept = resolve_department(home_id, field="home_department_id")
+
+                class _Row:
+                    def __init__(self, department, seat, can_pay=False):
+                        self.department = department
+                        self.seat = seat
+                        self.can_pay = can_pay
+
+                home_seat = request.data.get("home_seat") or DepartmentAssignment.SEAT_STAFF
+                rows = [_Row(home_dept, home_seat, bool(request.data.get("can_pay")))]
+                rows.extend(
+                    _Row(item["department"], item["seat"], item.get("can_pay", False))
+                    for item in extras_payload
+                )
+                if archetype_from_assignments(rows) != "finance":
+                    loses_finance_archetype = True
         if loses_finance_archetype:
             other_active_finance = Membership.objects.filter(
                 tenant=request.tenant, archetype="finance", status="active"
@@ -115,14 +162,50 @@ class TeamMemberView(APIView):
             m.archetype = new_archetype
         m.save()
 
-        if "department_id" in request.data or "job_category_id" in request.data:
+        if has_seat_payload:
+            home_id = request.data.get("home_department_id") or request.data.get("department_id")
+            if not home_id:
+                apply_department_assignment(m.user, clear=True, tenant=request.tenant)
+            else:
+                home_dept = resolve_department(home_id, field="home_department_id")
+                from apps.departments.models import DepartmentAssignment
+                existing_home = DepartmentAssignment.objects.filter(user=m.user, is_home=True).select_related("job_category").first()
+                if "job_category_id" in request.data:
+                    job_id = request.data.get("job_category_id") or None
+                    if job_id:
+                        _, job_category = resolve_department_assignment(home_dept.id, job_id)
+                    else:
+                        job_category = None
+                else:
+                    job_category = existing_home.job_category if existing_home else None
+                    if job_category and job_category.department_id != home_dept.id:
+                        job_category = None
+                if "can_pay" in request.data:
+                    can_pay = bool(request.data.get("can_pay"))
+                else:
+                    can_pay = bool(existing_home and existing_home.can_pay)
+                apply_department_assignment(
+                    m.user,
+                    home_dept,
+                    job_category,
+                    seat=request.data.get("home_seat"),
+                    can_pay=can_pay,
+                    extras=extras_payload,
+                    tenant=request.tenant,
+                    archetype=new_archetype,
+                )
+        elif "department_id" in request.data or "job_category_id" in request.data:
             department_id = request.data.get("department_id") or None
             job_category_id = request.data.get("job_category_id") or None
             if not department_id and not job_category_id:
-                apply_department_assignment(m.user, clear=True)
+                apply_department_assignment(m.user, clear=True, tenant=request.tenant)
             else:
                 department, job_category = resolve_department_assignment(department_id, job_category_id)
-                apply_department_assignment(m.user, department, job_category)
+                apply_department_assignment(
+                    m.user, department, job_category,
+                    tenant=request.tenant,
+                    archetype=new_archetype or m.archetype,
+                )
 
         if "branch_id" in request.data:
             branch_id = request.data.get("branch_id") or None
@@ -131,4 +214,19 @@ class TeamMemberView(APIView):
             else:
                 apply_branch_assignment(m.user, resolve_branch(branch_id))
 
+        m.refresh_from_db()
         return Response(_serialize_member(m))
+
+
+class TeamInviteView(APIView):
+    """Revoke a pending invite (owner/admin/HOD)."""
+    permission_classes = [IsAuthenticated, IsTenantMember]
+
+    def delete(self, request, pk):
+        if not IsOwnerOrHOD().has_permission(request, self):
+            return Response({"detail": "Only owners, admins, or heads of department can manage invites."}, status=status.HTTP_403_FORBIDDEN)
+        invite = WorkspaceInvite.objects.filter(pk=pk, tenant=request.tenant, accepted_at__isnull=True).first()
+        if not invite:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        invite.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

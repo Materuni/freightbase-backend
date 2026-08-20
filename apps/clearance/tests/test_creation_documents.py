@@ -50,7 +50,9 @@ def test_declaration_hod_can_upload_before_assignment():
     Membership.objects.filter(user=hod, tenant=tenant).update(archetype="hod")
     with schema_context(tenant.schema_name):
         dept = Department.objects.get(name="Declaration")
-        DepartmentAssignment.objects.create(user=hod, department=dept)
+        DepartmentAssignment.objects.create(
+            user=hod, department=dept, is_home=True, seat="head",
+        )
         f = make_file()
 
         resp = upload(hod, tenant, f)

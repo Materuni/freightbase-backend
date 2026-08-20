@@ -129,6 +129,39 @@ class CashRequest(StatusModel):
         return self.record_approval_decision(level=level, decided_by=user, status="approved", approved_amount=amount, notes=notes)
 
     def reject(self, user, *, notes=""):
+        """Reject while pending, or after full approval if nothing has been paid yet
+        (Thosmamis: reject an approved request before payment)."""
+        if self.payment_status in ("paid", "partially_paid"):
+            raise ValueError("Cancel the payment before rejecting this request.")
+        if self.approval_status == "rejected":
+            raise ValueError("This request is already rejected.")
+
+        from .request_approval import RequestApproval
+
+        if self.approval_status == "approved":
+            last = self.approvals.filter(status="approved").order_by("-level").first()
+            if last:
+                last.status = "rejected"
+                last.approved_amount = 0
+                last.notes = notes or last.notes
+                last.approver = user
+                last.save(update_fields=["status", "approved_amount", "notes", "approver"])
+            else:
+                RequestApproval.objects.create(
+                    cash_request=self, level=self.required_approval_levels, approver=user,
+                    status="rejected", approved_amount=0, notes=notes,
+                )
+            self.approval_status = "rejected"
+            self.amount_approved = 0
+            self.approved_by = user
+            self.approved_at = timezone.now()
+            self.approval_notes = notes
+            self.save(update_fields=[
+                "approval_status", "amount_approved", "approved_by", "approved_at",
+                "approval_notes", "updated_at",
+            ])
+            return self
+
         level = self.next_required_level()
         if level is None:
             raise ValueError("This request is not pending approval.")
@@ -189,6 +222,8 @@ class CashRequest(StatusModel):
                 transaction_type=txn_type,
                 currency=self.currency,
                 amount=txn_amount,
+                principal_amount=pay_amount,
+                fee_amount=charges,
                 balance_before=before,
                 balance_after=after,
                 status="Active",
@@ -265,6 +300,80 @@ class CashRequest(StatusModel):
             self.save(update_fields=["amount_paid", "transaction_charges", "payment_status", "updated_at"])
 
         return reversed_total
+
+    def payment_transactions(self):
+        """Disbursement rows created for this request (including reversed ones)."""
+        from apps.branches.models import BranchTransaction
+
+        content_type = ContentType.objects.get_for_model(self)
+        return BranchTransaction.objects.filter(
+            source_content_type=content_type,
+            source_object_id=str(self.id),
+            transaction_type__in=["expense", "external_payment"],
+        ).select_related("branch").order_by("created_at")
+
+    def cancel_single_payment(self, *, transaction_id, cancelled_by, reason=""):
+        """Reverse one disbursement tranche (Thosmamis cancel with transaction_id)."""
+        from apps.branches.models import Branch, BranchTransaction
+
+        if self.payment_status not in ("paid", "partially_paid"):
+            raise ValueError("This request has no payment to cancel.")
+
+        content_type = ContentType.objects.get_for_model(self)
+        try:
+            original = BranchTransaction.objects.get(
+                pk=transaction_id,
+                source_content_type=content_type,
+                source_object_id=str(self.id),
+                transaction_type__in=["expense", "external_payment"],
+                is_reversal=False,
+            )
+        except BranchTransaction.DoesNotExist:
+            raise ValueError("Payment transaction not found for this request.") from None
+
+        if original.reversed_by_id:
+            raise ValueError("This payment has already been cancelled.")
+
+        principal = original.principal_amount if original.principal_amount is not None else original.amount
+        fee = original.fee_amount if original.fee_amount is not None else Decimal("0.00")
+
+        with transaction.atomic():
+            if original.transaction_type == "expense":
+                locked_branch = Branch.objects.select_for_update().get(pk=original.branch_id)
+                locked_branch.update_balance(original.currency, original.amount, operation="add")
+
+            reversal = BranchTransaction.objects.create(
+                branch_id=original.branch_id,
+                transaction_type="reversal",
+                currency=original.currency,
+                amount=original.amount,
+                is_reversal=True,
+                status="Active",
+                current_status="Approved",
+                description=f"Reversed payment for {self.request_number}" + (f" — {reason}" if reason else ""),
+                source_content_type=content_type,
+                source_object_id=str(self.id),
+                created_by=cancelled_by,
+                decided_by=cancelled_by,
+            )
+            original.reversed_by = reversal
+            original.save(update_fields=["reversed_by"])
+
+            paid = max(Decimal(str(self.amount_paid)) - Decimal(str(principal)), Decimal("0.00"))
+            charges = max(Decimal(str(self.transaction_charges or 0)) - Decimal(str(fee)), Decimal("0.00"))
+            approved = Decimal(str(self.amount_approved or 0))
+            if paid <= 0:
+                status = "not_paid"
+            elif paid < approved:
+                status = "partially_paid"
+            else:
+                status = "paid"
+            self.amount_paid = paid
+            self.transaction_charges = charges
+            self.payment_status = status
+            self.save(update_fields=["amount_paid", "transaction_charges", "payment_status", "updated_at"])
+
+        return original
 
     def withdraw_request(self, *, withdrawn_by, reason=""):
         """Allow the creator to cancel a request that has not been approved

@@ -21,9 +21,10 @@ class ClearanceStatusCatalog(StatusModel):
 
     name = models.CharField(max_length=100)
     department_type = models.CharField(max_length=30, choices=DEPARTMENT_TYPE_CHOICES)
+    sort_order = models.PositiveIntegerField(default=0)
 
     class Meta:
-        ordering = ["department_type", "name"]
+        ordering = ["department_type", "sort_order", "name"]
         unique_together = ("name", "department_type")
 
     def __str__(self):

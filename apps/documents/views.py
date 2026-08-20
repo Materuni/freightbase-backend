@@ -2,6 +2,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.http import FileResponse
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -33,6 +34,23 @@ class DocumentViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         if object_id:
             qs = qs.filter(object_id=object_id)
         return qs
+
+    def perform_create(self, serializer):
+        self._enforce_clearance_upload(serializer.validated_data)
+        serializer.save()
+
+    def _enforce_clearance_upload(self, data):
+        ct = data.get("content_type")
+        object_id = data.get("object_id")
+        if not ct or ct.app_label != "clearance" or ct.model != "clearancefile" or not object_id:
+            return
+        from apps.clearance.models import ClearanceFile
+        from apps.clearance.services.transfer_service import TransferService
+        file = ClearanceFile.objects.filter(pk=object_id).first()
+        if file is None or not TransferService.user_may_upload_clearance_documents(
+            file, self.request.user, getattr(self.request, "tenant", None),
+        ):
+            raise PermissionDenied("Only the current file holder can upload documents.")
 
     @action(detail=True, methods=["get"])
     def download(self, request, pk=None):

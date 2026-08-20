@@ -136,6 +136,11 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         has_tansad = "file_reference_tansad" in request.data
         if not has_pad and not has_tansad:
             return Response({"detail": "Provide file_reference_pad and/or file_reference_tansad."}, status=400)
+        if not TransferService.user_may_update_declaration_refs(file, request.user, request.tenant):
+            return Response(
+                {"detail": "Only the current Declaration holder can update PAD and TANSAD."},
+                status=403,
+            )
         file.update_declaration_references(
             file_reference_pad=request.data.get("file_reference_pad") if has_pad else None,
             file_reference_tansad=request.data.get("file_reference_tansad") if has_tansad else None,

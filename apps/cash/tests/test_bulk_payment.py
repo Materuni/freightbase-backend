@@ -329,6 +329,38 @@ def test_single_payment_cancel_credits_branch_back():
         assert cr.amount_paid == Decimal("0.00")
 
 
+def test_cancel_single_partial_payment_leaves_the_other():
+    tenant = make_tenant("t_cancel_tranche")
+    finance = make_finance_user("cancel_tranche_finance", tenant)
+    with schema_context(tenant.schema_name):
+        branch = Branch.objects.create(name="HQ", branch_code="CNCLT", balance_usd=Decimal("500"))
+        BranchAuthorization.objects.create(branch=branch, user=finance)
+        cr = make_approved_request(amount=Decimal("100"), requested_by=finance)
+        pay = lambda data: call_cr_action("pay", "post", finance, tenant, pk=cr.id, data=data)
+        assert pay({"payment_method": "cash", "amount": "40"}).status_code == 200
+        assert pay({"payment_method": "cash", "amount": "60"}).status_code == 200
+        cr.refresh_from_db()
+        assert cr.payment_status == "paid"
+        assert cr.amount_paid == Decimal("100")
+
+        payments_req = APIRequestFactory().get("/")
+        payments_req.tenant = tenant
+        force_authenticate(payments_req, user=finance)
+        listed = CashRequestViewSet.as_view({"get": "payments"})(payments_req, pk=str(cr.id))
+        assert listed.status_code == 200
+        active = [p for p in listed.data if not p["is_reversed"]]
+        assert len(active) == 2
+
+        first_id = active[0]["id"]
+        resp = cancel_payment(finance, tenant, cr.id, {"transaction_id": first_id, "reason": "wrong tranche"})
+        assert resp.status_code == 200
+        cr.refresh_from_db()
+        branch.refresh_from_db()
+        assert cr.amount_paid == Decimal("60")
+        assert cr.payment_status == "partially_paid"
+        assert branch.balance_usd == Decimal("440")  # 500 - 60 remaining paid
+
+
 def test_cancel_with_no_payment_is_rejected():
     tenant = make_tenant("t_cancel_no_payment")
     finance = make_finance_user("cancel_no_payment_finance", tenant)

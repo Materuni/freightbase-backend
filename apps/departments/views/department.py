@@ -33,6 +33,11 @@ class JobCategoryViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         return JobCategory.internal.select_related("department")
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["tenant"] = getattr(self.request, "tenant", None)
+        return context
+
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
             return [IsAuthenticated(), IsTenantMember(), IsOwnerOrHOD()]

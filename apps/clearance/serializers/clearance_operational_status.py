@@ -6,7 +6,7 @@ from apps.clearance.models import ClearanceStatusCatalog, ClearanceOperationalSt
 class ClearanceStatusCatalogSerializer(serializers.ModelSerializer):
     class Meta:
         model = ClearanceStatusCatalog
-        fields = ["id", "name", "department_type"]
+        fields = ["id", "name", "department_type", "sort_order"]
 
 
 class ClearanceOperationalStatusEventSerializer(serializers.ModelSerializer):

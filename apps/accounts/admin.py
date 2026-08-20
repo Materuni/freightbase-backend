@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from apps.accounts.models import User, Membership
+from apps.accounts.models import User, Membership, WorkspaceInvite
 
 
 @admin.register(User)
@@ -14,3 +14,10 @@ class CustomUserAdmin(UserAdmin):
 class MembershipAdmin(admin.ModelAdmin):
     list_display = ("user", "tenant", "role", "archetype", "status")
     list_filter = ("role", "archetype", "status")
+
+
+@admin.register(WorkspaceInvite)
+class WorkspaceInviteAdmin(admin.ModelAdmin):
+    list_display = ("email", "tenant", "role", "expires_at", "accepted_at")
+    list_filter = ("role",)
+    search_fields = ("email", "code")

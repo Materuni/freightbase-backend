@@ -44,13 +44,17 @@ class Department(StatusModel):
 
 
 class JobCategory(StatusModel):
-    """A position/role label within a department (Manager, Officer, ...) —
-    purely descriptive; approval authority comes from Module 1's role
-    archetypes (`Membership.role`/`archetype`), not from this."""
+    """A job title under a department (Cashier, Accountant, Secretary, …).
+
+    Seat (Member vs Head) stays on the assignment. Approval authority stays
+    on Membership archetypes. This flag is who may disburse cash — not who
+    approves.
+    """
 
     name = models.CharField(max_length=100)
     department = models.ForeignKey("departments.Department", on_delete=models.CASCADE, related_name="job_categories")
     description = models.TextField(blank=True)
+    can_process_payments = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["department", "name"]

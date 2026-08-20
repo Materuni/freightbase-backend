@@ -6,21 +6,25 @@ from django.db.models import Q
 from apps.accounts.models import Membership
 from apps.clearance.models import ClearanceFile, FileTransfer
 from apps.departments.models import Department, DepartmentAssignment
+from apps.departments.models.assignment import (
+    home_assignment_for,
+    home_department_for,
+    is_declaration_department,
+    is_finance_department,
+    is_operations_department,
+)
 
 
 def user_department(user):
-    try:
-        return user.department_assignment.department
-    except Exception:
-        return None
+    return home_department_for(user)
 
 
 def dept_category(dept) -> str:
-    return (getattr(dept, "category", "") or "").strip().lower()
+    return (getattr(dept, "category", "") or "").strip().lower() if dept else ""
 
 
 def dept_name_lower(dept) -> str:
-    return (getattr(dept, "name", "") or "").strip().lower()
+    return (getattr(dept, "name", "") or "").strip().lower() if dept else ""
 
 
 class TransferService:
@@ -79,17 +83,23 @@ class TransferService:
                     return True
         return False
 
-    @staticmethod
-    def user_is_finance_hod(user, tenant) -> bool:
-        if not user.is_hod(tenant):
-            return False
-        dept = user_department(user)
-        return bool(dept and (dept_category(dept) == "finance" or "finance" in dept_name_lower(dept)))
+    @classmethod
+    def user_is_finance_hod(cls, user, tenant) -> bool:
+        fin = cls.get_department_for_lane("finance")
+        if fin and cls.user_is_head_of_department(user, fin, tenant):
+            return True
+        return bool(user and user.is_head_of_finance(tenant) and is_finance_department(user_department(user)))
 
-    @staticmethod
-    def user_is_declaration_hod(user, tenant) -> bool:
-        from apps.clearance.permissions import is_declaration_hod
-        return is_declaration_hod(user, tenant)
+    @classmethod
+    def user_is_declaration_hod(cls, user, tenant) -> bool:
+        decl = cls.get_department_for_lane("declaration")
+        if decl and cls.user_is_head_of_department(user, decl, tenant):
+            return True
+        return bool(
+            user
+            and user.is_hod(tenant)
+            and is_declaration_department(user_department(user))
+        )
 
     @classmethod
     def user_may_start_declaration_flow(cls, user, tenant) -> bool:
@@ -101,12 +111,47 @@ class TransferService:
         from apps.clearance.permissions import is_owner_or_admin
         return is_owner_or_admin(user, tenant) or cls.user_is_declaration_hod(user, tenant)
 
-    @staticmethod
-    def user_is_operations_hod(user, tenant) -> bool:
-        if not user.is_hod(tenant):
+    @classmethod
+    def user_is_operations_hod(cls, user, tenant) -> bool:
+        ops = cls.get_department_for_lane("operations")
+        if ops and cls.user_is_head_of_department(user, ops, tenant):
+            return True
+        return bool(user and user.is_hod(tenant) and is_operations_department(user_department(user)))
+
+    @classmethod
+    def user_is_any_head(cls, user, tenant) -> bool:
+        if not user or not user.is_authenticated:
             return False
-        dept = user_department(user)
-        return bool(dept and (dept_category(dept) == "operations" or "operation" in dept_name_lower(dept)))
+        if user.is_hod(tenant) or user.is_head_of_finance(tenant):
+            return True
+        return DepartmentAssignment.objects.filter(user=user, seat=DepartmentAssignment.SEAT_HEAD).exists()
+
+    @classmethod
+    def user_is_head_of_department(cls, user, department, tenant) -> bool:
+        if not user or not department:
+            return False
+        if DepartmentAssignment.objects.filter(
+            user=user, department=department, seat=DepartmentAssignment.SEAT_HEAD,
+        ).exists():
+            return True
+        # Legacy single-home rows: global archetype still describes the home seat.
+        if DepartmentAssignment.objects.filter(user=user, is_home=False).exists():
+            return False
+        home = home_assignment_for(user)
+        if not home or home.department_id != department.id:
+            return False
+        if is_finance_department(department):
+            return bool(user.is_head_of_finance(tenant) or user.is_hod(tenant))
+        return bool(user.is_hod(tenant))
+
+    @classmethod
+    def file_lane_department(cls, file: ClearanceFile, user=None) -> Department | None:
+        last = cls.get_last_transfer(file)
+        if last and last.to_department_id:
+            return last.to_department
+        if user is not None:
+            return user_department(user)
+        return None
 
     @classmethod
     def get_workflow_policy(cls, file: ClearanceFile) -> dict:
@@ -140,9 +185,11 @@ class TransferService:
     def get_hods_for_department(cls, department: Department, tenant) -> list:
         if not department:
             return []
-        user_ids = DepartmentAssignment.objects.filter(department=department).values_list("user_id", flat=True)
+        user_ids = DepartmentAssignment.objects.filter(
+            department=department, seat=DepartmentAssignment.SEAT_HEAD,
+        ).values_list("user_id", flat=True)
         memberships = Membership.objects.filter(
-            tenant=tenant, status="active", archetype="hod", user_id__in=user_ids,
+            tenant=tenant, status="active", user_id__in=user_ids,
         ).select_related("user")
         return [m.user for m in memberships]
 
@@ -150,10 +197,13 @@ class TransferService:
     def get_staff_for_department(cls, department: Department, tenant) -> list:
         if not department:
             return []
-        user_ids = DepartmentAssignment.objects.filter(department=department).values_list("user_id", flat=True)
+        hod_ids = {u.id for u in cls.get_hods_for_department(department, tenant)}
+        staff_ids = DepartmentAssignment.objects.filter(
+            department=department,
+        ).exclude(user_id__in=hod_ids).values_list("user_id", flat=True)
         memberships = Membership.objects.filter(
-            tenant=tenant, status="active", user_id__in=user_ids,
-        ).exclude(archetype="hod").select_related("user")
+            tenant=tenant, status="active", user_id__in=staff_ids,
+        ).select_related("user")
         return [m.user for m in memberships]
 
     @classmethod
@@ -170,7 +220,9 @@ class TransferService:
     def _status_on_receive(cls, to_user, to_department, tenant) -> str:
         if not to_user:
             return "Assigned"
-        if tenant and not to_user.is_hod(tenant):
+        if tenant and to_department and not cls.user_is_head_of_department(to_user, to_department, tenant):
+            return "Assigned"
+        if tenant and not to_department and not cls.user_is_any_head(to_user, tenant):
             return "Assigned"
         if not to_department:
             return "Pending"
@@ -202,6 +254,8 @@ class TransferService:
         description: str | None = None,
         tenant=None,
     ) -> FileTransfer:
+        if from_user and to_user and from_user.id == to_user.id:
+            raise ValueError("You cannot transfer a file to yourself.")
         from_dept = user_department(from_user)
         last_transfer = cls.get_last_transfer(file)
         if (
@@ -313,7 +367,11 @@ class TransferService:
         """Eligible recipients for the current user's transfer action."""
         last = cls.get_last_transfer(file)
         policy = cls.get_workflow_policy(file)
-        users: list = []
+        pairs: list[tuple] = []
+
+        def add_users(people, dept=None):
+            for person in people or []:
+                pairs.append((person, dept))
 
         def pack(u, dept=None):
             d = dept or user_department(u)
@@ -321,69 +379,85 @@ class TransferService:
                 "user_id": str(u.id),
                 "email": u.email,
                 "display_name": u.display_name or u.email,
-                "is_hod": u.is_hod(tenant),
+                "is_hod": bool(d and cls.user_is_head_of_department(u, d, tenant)),
                 "department_id": str(d.id) if d else None,
                 "department_name": d.name if d else None,
                 "department_category": dept_category(d) if d else None,
             }
 
         rejection_return = cls.last_is_rejection_return(file)
+        lane = last.to_department if last and last.to_department_id else None
+        acts_as_lane_head = bool(lane and cls.user_is_head_of_department(user, lane, tenant))
+
+        def add_declaration_hod_hold(decl_dept):
+            add_users(cls.get_staff_for_department(decl_dept, tenant) if decl_dept else [], decl_dept)
+            if not policy.get("skip_operations"):
+                ops = cls.get_department_for_lane("operations")
+                add_users(cls.get_hods_for_department(ops, tenant) if ops else [], ops)
+            else:
+                fin = cls.get_department_for_lane("finance")
+                add_users(cls.get_hods_for_department(fin, tenant) if fin else [], fin)
+
+        def add_operations_hod_hold(ops_dept):
+            add_users(cls.get_staff_for_department(ops_dept, tenant) if ops_dept else [], ops_dept)
+            fin = cls.get_department_for_lane("finance")
+            add_users(cls.get_hods_for_department(fin, tenant) if fin else [], fin)
 
         if cls.user_may_start_declaration_flow(user, tenant) and last is None:
             decl = cls.get_department_for_lane("declaration") or user_department(user)
-            users = cls.get_staff_for_department(decl, tenant) if decl else []
+            add_users(cls.get_staff_for_department(decl, tenant) if decl else [], decl)
 
-        elif cls.user_is_declaration_hod(user, tenant) and last and rejection_return:
-            decl = cls.get_department_for_lane("declaration") or user_department(user)
-            users.extend(cls.get_staff_for_department(decl, tenant) if decl else [])
-            if not policy.get("skip_operations"):
-                ops = cls.get_department_for_lane("operations")
-                users.extend(cls.get_hods_for_department(ops, tenant) if ops else [])
+        elif acts_as_lane_head and is_declaration_department(lane) and last:
+            add_declaration_hod_hold(cls.get_department_for_lane("declaration") or lane)
+
+        elif acts_as_lane_head and is_operations_department(lane):
+            if rejection_return or cls.ops_hod_ready_to_forward_to_finance(file, user, tenant):
+                add_operations_hod_hold(cls.get_department_for_lane("operations") or lane)
             else:
-                fin = cls.get_department_for_lane("finance")
-                users.extend(cls.get_hods_for_department(fin, tenant) if fin else [])
+                ops = cls.get_department_for_lane("operations") or lane
+                add_users(cls.get_staff_for_department(ops, tenant) if ops else [], ops)
+
+        elif acts_as_lane_head and is_finance_department(lane) and cls.file_history_touches_ops_or_finance(file):
+            fin = cls.get_department_for_lane("finance") or lane
+            ops = cls.get_department_for_lane("operations")
+            add_users(cls.get_staff_for_department(fin, tenant) if fin else [], fin)
+            if ops:
+                add_users(cls.get_staff_for_department(ops, tenant), ops)
 
         elif cls.user_is_declaration_hod(user, tenant) and last:
-            if policy.get("skip_operations"):
-                fin = cls.get_department_for_lane("finance")
-                users = cls.get_hods_for_department(fin, tenant) if fin else []
-            else:
-                ops = cls.get_department_for_lane("operations")
-                users = cls.get_hods_for_department(ops, tenant) if ops else []
+            add_declaration_hod_hold(
+                cls.get_department_for_lane("declaration") or user_department(user)
+            )
 
         elif cls.user_is_operations_hod(user, tenant):
-            if rejection_return:
-                ops = cls.get_department_for_lane("operations") or user_department(user)
-                users.extend(cls.get_staff_for_department(ops, tenant) if ops else [])
-                fin = cls.get_department_for_lane("finance")
-                users.extend(cls.get_hods_for_department(fin, tenant) if fin else [])
-            elif cls.ops_hod_ready_to_forward_to_finance(file, user, tenant):
-                fin = cls.get_department_for_lane("finance")
-                users = cls.get_hods_for_department(fin, tenant) if fin else []
+            if rejection_return or cls.ops_hod_ready_to_forward_to_finance(file, user, tenant):
+                add_operations_hod_hold(
+                    cls.get_department_for_lane("operations") or user_department(user)
+                )
             else:
                 ops = cls.get_department_for_lane("operations") or user_department(user)
-                users = cls.get_staff_for_department(ops, tenant) if ops else []
+                add_users(cls.get_staff_for_department(ops, tenant) if ops else [], ops)
 
         elif cls.user_is_finance_hod(user, tenant) and cls.file_history_touches_ops_or_finance(file):
             fin = cls.get_department_for_lane("finance") or user_department(user)
             ops = cls.get_department_for_lane("operations")
-            users = cls.get_staff_for_department(fin, tenant) if fin else []
+            add_users(cls.get_staff_for_department(fin, tenant) if fin else [], fin)
             if ops:
-                users.extend(cls.get_staff_for_department(ops, tenant))
+                add_users(cls.get_staff_for_department(ops, tenant), ops)
 
-        elif user.is_hod(tenant) and cls.get_current_holder(file) == user:
-            lane_dept = user_department(user)
-            if last and last.to_department:
-                lane_dept = last.to_department
-            users = cls.get_staff_for_department(lane_dept, tenant) if lane_dept else []
+        elif cls.user_is_any_head(user, tenant) and cls.get_current_holder(file) == user:
+            lane_dept = lane or user_department(user)
+            add_users(cls.get_staff_for_department(lane_dept, tenant) if lane_dept else [], lane_dept)
 
         seen = set()
         out = []
-        for u in users:
+        for u, dept in pairs:
+            if user and u.id == user.id:
+                continue
             if u.id in seen:
                 continue
             seen.add(u.id)
-            out.append(pack(u))
+            out.append(pack(u, dept))
         return out
 
     @classmethod
@@ -407,20 +481,26 @@ class TransferService:
         can_initial_declaration_hod = bool(last is None and cls.user_may_start_declaration_flow(user, tenant))
         downstream_open = cls.file_history_touches_ops_or_finance(file)
         is_finance_hod = cls.user_is_finance_hod(user, tenant)
+        lane = last.to_department if last and last.to_department_id else user_department(user)
+        is_lane_head = bool(lane and cls.user_is_head_of_department(user, lane, tenant))
+        if not lane:
+            is_lane_head = cls.user_is_any_head(user, tenant)
 
         can_transfer = bool(
-            ((is_current_holder and user.is_hod(tenant)) or can_initial_declaration_hod)
+            ((is_current_holder and is_lane_head) or can_initial_declaration_hod)
             and not can_accept_reject
         )
         if can_transfer and is_finance_hod and not downstream_open:
             can_transfer = False
 
-        can_submit_to_hod = bool(is_current_holder and not can_accept_reject and not user.is_hod(tenant))
+        can_submit_to_hod = bool(is_current_holder and not can_accept_reject and not is_lane_head)
         can_update_status = bool((is_current_holder or can_initial_declaration_hod) and not can_accept_reject)
         if can_update_status and is_finance_hod and not downstream_open:
             can_update_status = False
 
         can_edit_file = bool(last is None and cls.user_may_edit_clearance_metadata(user, tenant))
+        can_update_declaration_refs = cls.user_may_update_declaration_refs(file, user, tenant)
+        can_upload_documents = cls.user_may_upload_clearance_documents(file, user, tenant)
 
         return {
             "can_accept_reject": can_accept_reject,
@@ -428,6 +508,8 @@ class TransferService:
             "can_submit_to_hod": can_submit_to_hod,
             "can_update_status": can_update_status,
             "can_edit_file": can_edit_file,
+            "can_update_declaration_refs": can_update_declaration_refs,
+            "can_upload_documents": can_upload_documents,
             "pending_transfer_id": pending_transfer_id,
             "current_holder_id": current_holder_id,
         }
@@ -440,6 +522,8 @@ class TransferService:
             "can_submit_to_hod": False,
             "can_update_status": False,
             "can_edit_file": False,
+            "can_update_declaration_refs": False,
+            "can_upload_documents": False,
             "pending_transfer_id": None,
             "current_holder_id": None,
         }
@@ -456,6 +540,7 @@ class TransferService:
                 "display_name": h.display_name or h.email,
             }
             for h in cls.get_hods_for_department(dept, tenant)
+            if not user or h.id != user.id
         ]
 
     @classmethod
@@ -485,10 +570,60 @@ class TransferService:
     def user_is_declaration_staff(cls, user, tenant) -> bool:
         if not user or not user.is_authenticated:
             return False
-        if user.is_hod(tenant):
+        decl = cls.get_department_for_lane("declaration")
+        if decl and cls.user_is_head_of_department(user, decl, tenant):
             return False
+        if user.is_hod(tenant) and is_declaration_department(user_department(user)):
+            return False
+        if decl and DepartmentAssignment.objects.filter(user=user, department=decl).exists():
+            return True
         dept = user_department(user)
-        return bool(dept and (dept_category(dept) == "declaration" or "declaration" in dept_name_lower(dept)))
+        return is_declaration_department(dept)
+
+    @classmethod
+    def file_is_in_declaration_lane(cls, file: ClearanceFile) -> bool:
+        last = cls.get_last_transfer(file)
+        if last is None:
+            return True
+        return is_declaration_department(last.to_department)
+
+    @classmethod
+    def _pending_incoming_transfer(cls, file: ClearanceFile, user) -> bool:
+        last = cls.get_last_transfer(file)
+        return bool(
+            user and last and last.transfer_type in ("Sent", "Submitted")
+            and last.to_user_id == user.id
+        )
+
+    @classmethod
+    def user_may_update_declaration_refs(cls, file: ClearanceFile, user, tenant) -> bool:
+        """PAD/TANSAD: Declaration HOD/owner before the first transfer, or the
+        current holder while the file is still in the Declaration lane."""
+        if not user or not user.is_authenticated:
+            return False
+        if cls._pending_incoming_transfer(file, user):
+            return False
+        if not cls.file_is_in_declaration_lane(file):
+            return False
+        holder = cls.get_current_holder(file)
+        if holder and holder.id == user.id:
+            return True
+        last = cls.get_last_transfer(file)
+        return last is None and cls.user_may_start_declaration_flow(user, tenant)
+
+    @classmethod
+    def user_may_upload_clearance_documents(cls, file: ClearanceFile, user, tenant) -> bool:
+        """Generic document upload on a clearance file — current holder, or
+        Declaration HOD/owner before the first transfer."""
+        if not user or not user.is_authenticated:
+            return False
+        if cls._pending_incoming_transfer(file, user):
+            return False
+        holder = cls.get_current_holder(file)
+        if holder and holder.id == user.id:
+            return True
+        last = cls.get_last_transfer(file)
+        return last is None and cls.user_may_start_declaration_flow(user, tenant)
 
     @classmethod
     def user_may_edit_clearance_metadata(cls, user, tenant) -> bool:

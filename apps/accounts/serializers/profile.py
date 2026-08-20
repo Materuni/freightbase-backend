@@ -17,7 +17,7 @@ def build_me_payload(user: User, tenant) -> dict:
         if tenant is not None
         else None
     )
-    return {
+    payload = {
         "email": user.email,
         "first_name": user.first_name,
         "last_name": user.last_name,
@@ -27,5 +27,17 @@ def build_me_payload(user: User, tenant) -> dict:
         "tenant": {"id": str(tenant.id), "name": tenant.name, "schema": tenant.schema_name} if tenant else None,
         "role": membership.role if membership else None,
         "archetype": membership.archetype if membership else None,
+        "job_category_id": None,
+        "job_category_name": None,
         "membership_status": membership.status if membership else None,
     }
+    if tenant is not None:
+        from django_tenants.utils import schema_context
+        from apps.departments.models.assignment import home_assignment_for
+
+        with schema_context(tenant.schema_name):
+            home = home_assignment_for(user)
+            if home and home.job_category_id:
+                payload["job_category_id"] = str(home.job_category_id)
+                payload["job_category_name"] = home.job_category.name
+    return payload

@@ -22,7 +22,11 @@ def make_user(username, tenant, *, role="staff", archetype="none", department_ca
     Membership.objects.create(user=user, tenant=tenant, role=role, status="active", archetype=archetype)
     if department_category:
         dept = Department.objects.create(name=f"{username}-dept", code=f"{username}-code", category=department_category)
-        DepartmentAssignment.objects.create(user=user, department=dept)
+        DepartmentAssignment.objects.create(
+            user=user, department=dept, is_home=True,
+            seat="head" if archetype in ("hod", "finance") else "staff",
+            can_pay=archetype == "cashier",
+        )
     return user
 
 

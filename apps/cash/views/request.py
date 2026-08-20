@@ -11,7 +11,9 @@ from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
 from apps.branches.exceptions import InsufficientBalance
 from apps.cash.models import BulkPaymentBatch, CashRequest, CashSystemConfiguration
-from apps.cash.permissions import can_process_payment, can_approve_at_level, is_eligible_approver
+from apps.cash.permissions import (
+    can_process_payment, can_approve_at_level, can_reject_after_approval, is_eligible_approver,
+)
 from apps.cash.serializers import BulkPaymentBatchSerializer, BulkPaymentSerializer, CashRequestSerializer
 
 
@@ -28,6 +30,10 @@ def _payer_branch(request):
             status=400,
         )
     return branch, None
+
+
+def _request_payload(request, cr):
+    return CashRequestSerializer(cr, context={"request": request}).data
 
 
 class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
@@ -59,23 +65,33 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             level=level, decided_by=request.user, status="approved",
             approved_amount=amount, notes=request.data.get("notes", ""),
         )
-        return Response(CashRequestSerializer(cr).data)
+        return Response(_request_payload(request, cr))
 
     @action(detail=True, methods=["post"])
     def reject(self, request, pk=None):
-        """Reject at the current pending level — halts the chain immediately,
-        regardless of how many levels remained (design.md §3)."""
+        """Reject at the current pending level, or after full approval if
+        nothing has been paid yet (Thosmamis reject-after-approve)."""
         cr = self.get_object()
+        config = CashSystemConfiguration.get_or_create_default()
+        if cr.approval_status == "approved":
+            # Last-level approver (typically Head of Finance), not every HOD.
+            if not can_approve_at_level(request, config, cr.required_approval_levels):
+                return Response({"detail": "You are not eligible to reject this request."}, status=403)
+            try:
+                cr.reject(request.user, notes=request.data.get("notes", ""))
+            except ValueError as e:
+                return Response({"detail": str(e)}, status=400)
+            return Response(_request_payload(request, cr))
+
         level = cr.next_required_level()
         if level is None:
             return Response({"detail": "This request is not pending approval."}, status=400)
 
-        config = CashSystemConfiguration.get_or_create_default()
         if not can_approve_at_level(request, config, level):
             return Response({"detail": f"You are not eligible to reject at level {level}."}, status=403)
 
         cr.record_approval_decision(level=level, decided_by=request.user, status="rejected", notes=request.data.get("notes", ""))
-        return Response(CashRequestSerializer(cr).data)
+        return Response(_request_payload(request, cr))
 
     @action(detail=False, methods=["get"], url_path="by-approver")
     def by_approver(self, request):
@@ -87,7 +103,7 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
         pending = self.get_queryset().filter(approval_status="pending")
         queue = [cr for cr in pending if can_approve_at_level(request, config, cr.next_required_level())]
-        return Response(CashRequestSerializer(queue, many=True).data)
+        return Response(CashRequestSerializer(queue, many=True, context={"request": request}).data)
 
     @action(detail=True, methods=["post"])
     def pay(self, request, pk=None):
@@ -137,7 +153,7 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         except ValueError as e:
             return Response({"detail": str(e)}, status=400)
 
-        return Response(CashRequestSerializer(cr).data)
+        return Response(_request_payload(request, cr))
 
     @action(detail=True, methods=["get"], url_path="validate-payment")
     def validate_payment(self, request, pk=None):
@@ -214,10 +230,37 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         if not can_process_payment(request, cr):
             return Response({"detail": "You do not have permission to cancel this payment."}, status=403)
         try:
-            cr.cancel_payment(cancelled_by=request.user, reason=request.data.get("reason", ""))
+            txn_id = request.data.get("transaction_id")
+            if txn_id:
+                cr.cancel_single_payment(
+                    transaction_id=txn_id, cancelled_by=request.user, reason=request.data.get("reason", ""),
+                )
+            else:
+                cr.cancel_payment(cancelled_by=request.user, reason=request.data.get("reason", ""))
         except ValueError as e:
             return Response({"detail": str(e)}, status=400)
-        return Response(CashRequestSerializer(cr).data)
+        return Response(_request_payload(request, cr))
+
+    @action(detail=True, methods=["get"])
+    def payments(self, request, pk=None):
+        """List disbursement tranches for this request (for per-payment cancel)."""
+        cr = self.get_object()
+        rows = []
+        for t in cr.payment_transactions():
+            principal = t.principal_amount if t.principal_amount is not None else t.amount
+            fee = t.fee_amount if t.fee_amount is not None else Decimal("0.00")
+            rows.append({
+                "id": str(t.id),
+                "amount": str(principal),
+                "charges": str(fee),
+                "currency": t.currency,
+                "transaction_type": t.transaction_type,
+                "is_reversed": t.reversed_by_id is not None,
+                "created_at": t.created_at,
+                "description": t.description,
+                "branch_name": t.branch.name if t.branch_id else None,
+            })
+        return Response(rows)
 
     @action(detail=True, methods=["post"])
     def withdraw(self, request, pk=None):
@@ -229,7 +272,7 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             return Response({"detail": str(e)}, status=403)
         except ValueError as e:
             return Response({"detail": str(e)}, status=400)
-        return Response(CashRequestSerializer(cr).data)
+        return Response(_request_payload(request, cr))
 
     @action(detail=False, methods=["post"], url_path="bulk-pay")
     def bulk_pay(self, request):

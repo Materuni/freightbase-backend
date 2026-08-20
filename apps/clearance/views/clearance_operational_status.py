@@ -13,6 +13,7 @@ from apps.clearance.serializers.clearance_operational_status import (
 
 class ClearanceStatusCatalogFilter(django_filters.FilterSet):
     department_type = django_filters.CharFilter(field_name="department_type", lookup_expr="iexact")
+    search = django_filters.CharFilter(field_name="name", lookup_expr="icontains")
 
     class Meta:
         model = ClearanceStatusCatalog
@@ -25,7 +26,7 @@ class ClearanceStatusCatalogViewSet(TenantScopedMixin, viewsets.ReadOnlyModelVie
     filterset_class = ClearanceStatusCatalogFilter
 
     def get_queryset(self):
-        return ClearanceStatusCatalog.internal.all()
+        return ClearanceStatusCatalog.internal.all().order_by("sort_order", "name")
 
 
 class ClearanceOperationalStatusEventViewSet(TenantScopedMixin, viewsets.ReadOnlyModelViewSet):

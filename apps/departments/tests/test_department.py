@@ -76,6 +76,15 @@ def test_new_tenant_gets_operational_departments():
         assert Department.objects.get(name="Declaration").category == "declaration"
 
 
+def test_new_tenant_gets_finance_job_titles():
+    tenant = make_tenant("t_job_seed")
+    with schema_context(tenant.schema_name):
+        finance = Department.objects.get(name="Finance")
+        jobs = {j.name: j for j in JobCategory.objects.filter(department=finance)}
+        assert jobs["Cashier"].can_process_payments is True
+        assert jobs["Accountant"].can_process_payments is False
+
+
 def test_job_category_belongs_to_department_and_is_unique_per_department():
     tenant = make_tenant("t_jobcat")
     owner = make_user("jobcat_owner", tenant, role="owner")
@@ -86,7 +95,7 @@ def test_job_category_belongs_to_department_and_is_unique_per_department():
             data={"name": "Officer", "department": str(dept.id)},
         )
         assert resp.status_code == 201
-        assert JobCategory.objects.get().department_id == dept.id
+        assert JobCategory.objects.get(name="Officer").department_id == dept.id
 
 
 def test_department_assignment_is_isolated_across_tenants():

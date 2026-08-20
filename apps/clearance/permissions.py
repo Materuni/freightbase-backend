@@ -13,14 +13,9 @@ def is_owner_or_admin(user, tenant):
 
 
 def is_declaration_hod(user, tenant):
-    """Declaration HOD: archetype hod + declaration department assignment."""
-    if not user.is_hod(tenant):
-        return False
-    try:
-        assignment = user.department_assignment
-    except Exception:
-        return False
-    return assignment.department.category == "declaration"
+    """Declaration HOD: Head seat (or compatible hod archetype) on Declaration."""
+    from apps.clearance.services.transfer_service import TransferService
+    return TransferService.user_is_declaration_hod(user, tenant)
 
 
 class CanActOnClearanceFile(BasePermission):

@@ -83,10 +83,11 @@ class Command(BaseCommand):
                    phone=f"+2556{random.randint(10,99)}{random.randint(100000,999999)}")
                    for n in ["Juma Ali", "Neema Said", "Baraka John", "Fatuma Musa", "Emmanuel Paul", "Grace Kimaro"]]
 
-        from apps.clearance.services.catalog_seed import seed_clearance_file_type_catalog
+        from apps.clearance.services.catalog_seed import seed_clearance_file_type_catalog, seed_clearance_status_catalog
         seed_clearance_file_type_catalog()
+        seed_clearance_status_catalog()
         cf_types = list(ClearanceFileType.objects.filter(
-            name__in=["Sea Import", "Air Import", "Direct", "Exbond", "Transit", "Bond"],
+            name__in=["Sea Import", "Air Import", "Exbond", "Transit", "Bond"],
         ))
         cf_status = [
             "Opened", "Assigned", "Submitted", "Pending", "Pending_under_finance", "Closed",

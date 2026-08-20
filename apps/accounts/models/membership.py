@@ -10,7 +10,7 @@ class Membership(StatusModel):
     ROLE_CHOICES = [
         ("owner", "Owner"),
         ("admin", "Administrator"),
-        ("staff", "Staff"),
+        ("staff", "Member"),
         ("viewer", "Viewer"),
     ]
 

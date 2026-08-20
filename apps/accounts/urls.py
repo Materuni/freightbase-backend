@@ -3,7 +3,8 @@ from apps.accounts.views.auth import (
     LoginView, RefreshView, MeView, HandoffLoginView, MyWorkspacesView,
     LogoutView, PasswordResetRequestView, PasswordResetConfirmView, VerifyTokenView,
 )
-from apps.accounts.views.team import TeamView, TeamMemberView
+from apps.accounts.views.invite import InvitePreviewView, InviteAcceptView
+from apps.accounts.views.team import TeamView, TeamMemberView, TeamInviteView
 from apps.accounts.views.user_management import (
     ChangePasswordView, UserRoleOptionsView, UsersByDepartmentView, UserBulkUpdateView,
 )
@@ -20,7 +21,10 @@ urlpatterns = [
     path("change-password/", ChangePasswordView.as_view(), name="change_password"),
     path("me/", MeView.as_view(), name="me"),
     path("workspaces/", MyWorkspacesView.as_view(), name="my_workspaces"),
+    path("invite/", InvitePreviewView.as_view(), name="invite_preview"),
+    path("invite/accept/", InviteAcceptView.as_view(), name="invite_accept"),
     path("team/", TeamView.as_view(), name="team"),
+    path("team/invites/<uuid:pk>/", TeamInviteView.as_view(), name="team_invite"),
     path("team/<uuid:pk>/", TeamMemberView.as_view(), name="team_member"),
     path("team/bulk-update/", UserBulkUpdateView.as_view(), name="team_bulk_update"),
     path("team/role-options/", UserRoleOptionsView.as_view(), name="team_role_options"),

@@ -293,3 +293,80 @@ def test_config_view_get_allowed_for_any_tenant_member_patch_restricted():
         allowed = call_config("patch", owner, tenant, data={"approval_levels": 2})
         assert allowed.status_code == 200
         assert CashSystemConfiguration.objects.get().approval_levels == 2
+
+
+def test_reject_after_full_approval_before_payment():
+    tenant = make_tenant("t_reject_after_approve")
+    hod = make_user("reject_after_hod", tenant, archetype="hod")
+    requester = make_user("reject_after_req", tenant)
+    with schema_context(tenant.schema_name):
+        cr = make_request(requested_by=requester)
+        assert approve(hod, tenant, cr.id, {"amount_approved": "100"}).status_code == 200
+        cr.refresh_from_db()
+        assert cr.approval_status == "approved"
+
+        resp = reject(hod, tenant, cr.id, {"notes": "no longer needed"})
+        assert resp.status_code == 200
+        cr.refresh_from_db()
+        assert cr.approval_status == "rejected"
+        assert cr.amount_approved == 0
+
+
+def test_reject_after_payment_is_blocked():
+    from apps.branches.models import Branch, BranchAuthorization
+
+    tenant = make_tenant("t_reject_after_pay")
+    finance = make_user("reject_after_pay_fin", tenant, archetype="finance")
+    hod = make_user("reject_after_pay_hod", tenant, archetype="hod")
+    with schema_context(tenant.schema_name):
+        branch = Branch.objects.create(name="HQ", branch_code="RAP1", balance_usd=Decimal("500"))
+        BranchAuthorization.objects.create(branch=branch, user=finance)
+        cr = make_request(requested_by=finance)
+        cr.approve(hod, amount=Decimal("50"))
+        cr.process_payment(processed_by=finance, branch=branch, payment_method="cash")
+
+        resp = reject(hod, tenant, cr.id, {"notes": "too late"})
+        assert resp.status_code == 400
+        cr.refresh_from_db()
+        assert cr.approval_status == "approved"
+
+
+def test_hod_cannot_reject_after_finance_is_the_last_approver():
+    """Two-level Thosmamis shape: operations HODs approve first; only Head
+    of Finance (last level) may un-approve before payment."""
+    tenant = make_tenant("t_reject_last_level")
+    hod = make_user("reject_last_hod", tenant, archetype="hod")
+    finance = make_user("reject_last_fin", tenant, archetype="finance")
+    requester = make_user("reject_last_req", tenant)
+    with schema_context(tenant.schema_name):
+        two_level_config(threshold=Decimal("10"))
+        cr = make_request(amount=Decimal("100"), requested_by=requester)
+        assert approve(hod, tenant, cr.id, {"amount_approved": "100"}).status_code == 200
+        assert approve(finance, tenant, cr.id, {"amount_approved": "100"}).status_code == 200
+        cr.refresh_from_db()
+        assert cr.approval_status == "approved"
+
+        denied = reject(hod, tenant, cr.id, {"notes": "ops changed mind"})
+        assert denied.status_code == 403
+        cr.refresh_from_db()
+        assert cr.approval_status == "approved"
+
+        allowed = reject(finance, tenant, cr.id, {"notes": "no longer needed"})
+        assert allowed.status_code == 200
+        cr.refresh_from_db()
+        assert cr.approval_status == "rejected"
+
+
+def test_config_head_of_finance_can_pay_round_trip():
+    tenant = make_tenant("t_config_payers")
+    owner = make_user("config_payers_owner", tenant, role="owner")
+    with schema_context(tenant.schema_name):
+        resp = call_config("patch", owner, tenant, data={
+            "approval_levels": 2,
+            "first_level_approver_role": "hod",
+            "second_level_approver_role": "finance",
+            "head_of_finance_can_pay": False,
+        })
+        assert resp.status_code == 200
+        assert resp.data["head_of_finance_can_pay"] is False
+        assert CashSystemConfiguration.objects.get().head_of_finance_can_pay is False

@@ -362,3 +362,70 @@ def test_concurrent_payments_do_not_oversell_branch_balance():
     with schema_context(tenant.schema_name):
         branch.refresh_from_db()
         assert branch.balance_usd == Decimal("40")  # exactly one 60 debited
+
+
+def make_archetype_user(username, tenant, archetype):
+    user = make_user(username)
+    Membership.objects.create(user=user, tenant=tenant, role="staff", archetype=archetype, status="active")
+    return user
+
+
+def test_accountant_cannot_pay_until_job_flag_enabled():
+    from apps.accounts.serializers.team import apply_department_assignment
+    from apps.branches.models import BranchAuthorization
+    from apps.departments.models import Department, JobCategory
+    from apps.departments.models.assignment import sync_pay_flags_for_job
+
+    tenant = make_tenant("t_acct_pay")
+    accountant = make_user("acct_pay_acct")
+    Membership.objects.create(user=accountant, tenant=tenant, role="staff", archetype="none", status="active")
+    with schema_context(tenant.schema_name):
+        finance = Department.objects.get(name="Finance")
+        job = JobCategory.objects.get(department=finance, name="Accountant")
+        assert job.can_process_payments is False
+        apply_department_assignment(accountant, finance, job, seat="staff", tenant=tenant)
+        branch = Branch.objects.create(name="HQ", branch_code="ACCT1", balance_usd=Decimal("500"))
+        BranchAuthorization.objects.create(branch=branch, user=accountant)
+        cr = make_approved_request(amount=Decimal("40"), requested_by=accountant)
+
+        denied = pay_request(accountant, tenant, cr.id, {"payment_method": "cash"})
+        assert denied.status_code == 403
+
+        job.can_process_payments = True
+        job.save(update_fields=["can_process_payments"])
+        sync_pay_flags_for_job(job, tenant)
+
+        allowed = pay_request(accountant, tenant, cr.id, {"payment_method": "cash"})
+        assert allowed.status_code == 200
+        cr.refresh_from_db()
+        assert cr.payment_status == "paid"
+
+
+def test_head_of_finance_cannot_pay_when_setting_off():
+    from apps.branches.models import BranchAuthorization
+    from apps.cash.models import CashSystemConfiguration
+
+    tenant = make_tenant("t_hof_pay_off")
+    finance = make_finance_user("hof_pay_off", tenant)
+    with schema_context(tenant.schema_name):
+        config = CashSystemConfiguration.get_or_create_default()
+        config.head_of_finance_can_pay = False
+        config.save(update_fields=["head_of_finance_can_pay"])
+        branch = Branch.objects.create(name="HQ", branch_code="HOFF1", balance_usd=Decimal("500"))
+        BranchAuthorization.objects.create(branch=branch, user=finance)
+        cr = make_approved_request(amount=Decimal("25"), requested_by=finance)
+        resp = pay_request(finance, tenant, cr.id, {"payment_method": "cash"})
+        assert resp.status_code == 403
+
+
+def test_hod_of_finance_can_pay_by_default():
+    from apps.branches.models import BranchAuthorization
+
+    tenant = make_tenant("t_fin_pay")
+    finance = make_finance_user("fin_pay_user", tenant)
+    with schema_context(tenant.schema_name):
+        branch = Branch.objects.create(name="HQ", branch_code="FINP1", balance_usd=Decimal("500"))
+        BranchAuthorization.objects.create(branch=branch, user=finance)
+        cr = make_approved_request(amount=Decimal("25"), requested_by=finance)
+        resp = pay_request(finance, tenant, cr.id, {"payment_method": "cash"})
+        assert resp.status_code == 200

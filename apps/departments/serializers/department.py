@@ -20,8 +20,17 @@ class JobCategorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = JobCategory
-        fields = ["id", "name", "department", "department_name", "description", "status", "created_at", "updated_at"]
+        fields = [
+            "id", "name", "department", "department_name", "description",
+            "can_process_payments", "status", "created_at", "updated_at",
+        ]
         read_only_fields = ["id", "status", "created_at", "updated_at"]
+
+    def update(self, instance, validated_data):
+        instance = super().update(instance, validated_data)
+        from apps.departments.models.assignment import sync_pay_flags_for_job
+        sync_pay_flags_for_job(instance, tenant=self.context.get("tenant"))
+        return instance
 
 
 class DepartmentAssignmentSerializer(serializers.ModelSerializer):

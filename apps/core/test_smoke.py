@@ -22,6 +22,10 @@ def test_django_admin_is_reachable_on_both_urlconfs():
 def test_public_and_tenant_urlconfs_wired():
     assert reverse("accounts_public:register_tenant", urlconf="freightbase.urls_public").endswith("/register/")
     assert reverse("accounts_public:resolve_workspace", urlconf="freightbase.urls_public").endswith("/resolve/")
+    assert reverse("accounts_public:invite_preview", urlconf="freightbase.urls_public").endswith("/invite/")
+    assert reverse("accounts_public:invite_accept", urlconf="freightbase.urls_public").endswith("/invite/accept/")
+    assert reverse("accounts:invite_preview", urlconf="freightbase.urls").endswith("/invite/")
+    assert reverse("accounts:invite_accept", urlconf="freightbase.urls").endswith("/invite/accept/")
     assert reverse("accounts:handoff_login", urlconf="freightbase.urls").endswith("/handoff/")
     assert reverse("billing:subscription", urlconf="freightbase.urls").endswith("/subscription/")
     assert reverse("notifications:list", urlconf="freightbase.urls").endswith("/notifications/")

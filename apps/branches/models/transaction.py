@@ -71,6 +71,9 @@ class BranchTransaction(TimeStampedModel):
     balance_before = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
     balance_after = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
 
+    principal_amount = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
+    fee_amount = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
+
     description = models.TextField(blank=True)
 
     # True for a 'reversal' row that undoes an earlier expense/external_payment
