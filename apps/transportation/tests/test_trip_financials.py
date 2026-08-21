@@ -307,6 +307,7 @@ def test_expense_syncs_from_cash_request():
         assert resp.status_code == 201, resp.data
         assert Decimal(resp.data["amount_requested"]) == Decimal("80000")
         assert resp.data["operational_status"] == "pending"
+        assert resp.data["requested_by_name"]
 
         cash_request.approval_status = "approved"
         cash_request.amount_approved = Decimal("75000")
@@ -330,6 +331,72 @@ def test_expense_mark_paid():
         expense.mark_paid()
         expense.refresh_from_db()
         assert expense.operational_status == "paid"
+
+
+def test_transportation_cash_request_creates_trip_expense():
+    tenant = make_tenant("t_exp_auto_create")
+    staff = make_user("exp_auto_staff", tenant)
+    with schema_context(tenant.schema_name):
+        trip = make_trip()
+        cash_request = CashRequest.objects.create(
+            description="Toll fees on the highway",
+            amount_requested=Decimal("25000"),
+            currency="TZS",
+            requested_by=staff,
+            is_transportation_request=True,
+            trip=trip,
+        )
+        expense = TransportationExpense.objects.get(cash_request=cash_request)
+        assert expense.trip_id == trip.id
+        assert expense.operational_status == "pending"
+        assert Decimal(expense.amount_requested) == Decimal("25000")
+        assert expense.category == "toll"
+        assert expense.description == "Toll fees on the highway"
+
+        cash_request.approve(staff, amount=Decimal("25000"))
+        expense.refresh_from_db()
+        assert expense.operational_status == "approved"
+        assert Decimal(expense.amount_approved) == Decimal("25000")
+
+
+def test_office_cash_request_does_not_create_trip_expense():
+    tenant = make_tenant("t_exp_office_skip")
+    staff = make_user("exp_office_staff", tenant)
+    with schema_context(tenant.schema_name):
+        trip = make_trip()
+        cash_request = CashRequest.objects.create(
+            description="Office supplies",
+            amount_requested=Decimal("10000"),
+            currency="TZS",
+            requested_by=staff,
+            is_office_request=True,
+            trip=trip,
+        )
+        assert not TransportationExpense.objects.filter(cash_request=cash_request).exists()
+
+
+def test_trip_expense_list_backfills_existing_cash_requests():
+    tenant = make_tenant("t_exp_backfill")
+    staff = make_user("exp_backfill_staff", tenant)
+    with schema_context(tenant.schema_name):
+        trip = make_trip()
+        cash_request = CashRequest.objects.create(
+            description="Fuel top-up",
+            amount_requested=Decimal("80000"),
+            currency="TZS",
+            requested_by=staff,
+            is_transportation_request=True,
+            trip=trip,
+        )
+        TransportationExpense.all_objects.filter(cash_request=cash_request).delete()
+        assert not TransportationExpense.objects.filter(trip=trip).exists()
+
+        from apps.transportation.services.expense_sync import ensure_expenses_for_trip
+        ensure_expenses_for_trip(trip.id)
+        expense = TransportationExpense.objects.get(cash_request=cash_request)
+        assert expense.trip_id == trip.id
+        assert expense.category == "fuel"
+
 
 
 # -- cross-tenant isolation ---------------------------------------------------

@@ -21,10 +21,10 @@ class CashSystemConfiguration(models.Model):
     port this as configurable, don't hardcode it" — this is that, actually
     done.
 
-    Clients pick a shape, not a hardcoded Thosmamis clone, e.g.:
+    Clients pick a shape, e.g.:
     - one level, Head of Finance only
     - one level, any HOD
-    - two levels, any HOD then Head of Finance (Thosmamis)
+    - two levels, any HOD then Head of Finance
     - two levels, any HOD at both steps
 
     Who may pay: Head of Finance (this flag) plus any job title with
@@ -73,8 +73,7 @@ class CashSystemConfiguration(models.Model):
     @classmethod
     def get_or_create_default(cls):
         """Fetch this tenant schema's singleton config, creating the
-        Thosmamis-equivalent defaults (single-level, HOD) if none exists
-        yet — mirrors Thosmamis's own `get_active_config()` fallback so a
-        tenant that hasn't touched this setting still gets sane behavior."""
+        default (single-level, HOD) if none exists yet so a tenant that
+        hasn't touched this setting still gets sane behavior."""
         config = cls.objects.first()
         return config or cls.objects.create()

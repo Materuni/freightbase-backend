@@ -47,3 +47,16 @@ None. Every action that debits/credits a real branch balance gets a real-balance
 ## Decision: `Salary.estimate_deductions_for()` computes real deductions, unlike Thosmamis's own stub
 
 Thosmamis's `User.salary_estimate()` (`accounts/models/user.py:460-499`) has every loan/fine/advance deduction line commented out with "Note: This will be implemented when Finance module is created" — despite the Finance module existing and working elsewhere in the same live codebase. Confirmed by reading the method directly, not assumed from a doc. Freightbase's Phase B models make the real calculation a one-line reuse of `Salary.calculate_deductions()` on an unsaved instance, so it was wired for real rather than porting the stub. This is a genuine improvement over Thosmamis's own current behavior, not a guess at what it "should" do — flagged here per `RULES.md` §7 so nobody re-reads Thosmamis's live code later, sees the stub, and assumes Freightbase's version is over-built.
+
+## Decision: `PayrollProfile` lives in `apps.finance`, not on `User`/`Membership`
+
+Thosmamis stores `base_salary` / `payment_method` / `account_number` on `User`. Freightbase's `User` and `Membership` are shared-schema (`SHARED_APPS`). Putting compensation there would leak one tenant's pay data into another if a person belongs to two workspaces. A tenant-scoped OneToOne in `apps.finance` is the correct isolation boundary.
+
+## Decision: projected EOM uses `Salary.calculate_deductions()`, not Thosmamis's EOM helper
+
+Thosmamis's `_build_projected_eom_data` filters loans by `payment_status='Paid'` and repayment status but **omits** `final_approval_status='Final_approval'`. `Salary.calculate_deductions()` (already ported, already tested) requires it. Generating from the EOM helper would recreate that inconsistency. Preview and generate call the salary method on an unsaved instance; `loan_deductions[]` is extra breakdown from the same loan queryset.
+
+## Decision: bank TXT format is ported as-is; Thosma staff-email name overrides are not
+
+`SalaryBulkExportTxtView` header, `3,3` bank/branch columns, TZS integer rounding, and validation (unpaid, same month/year, bank method, account number) are ported. `_THREE_NAME_EMAILS` is a hardcoded list of `@thosma.co.tz` addresses — another company's staff, not a format rule. Beneficiary name uses `User.display_name` uppercased.
+

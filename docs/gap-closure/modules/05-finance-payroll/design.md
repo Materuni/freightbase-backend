@@ -160,3 +160,19 @@ approved --(mark-paid, IsFinance)--> payment_status=paid
 
 - `apps.finance.permissions` (`is_guarantor`/`is_hod`/`is_accountant`/`is_management`) follows `apps.cash.permissions`/`apps.branches.permissions`'s established shape: module-specific function-based checks built on `apps.core.permissions._active_membership`, not new DRF permission classes, since the loan chain's per-level gating needs request-body-dependent logic that `permission_classes` can't express declaratively.
 - `Loan.process_payment()` reuses the exact `select_for_update`/`BranchTransaction` pattern already established by `Salary.process_payment()`/`VehicleFine.process_payment()` — no new payment mechanism introduced for Phase B.
+
+## 11. API surface (Phase D, 2026-08-20)
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET/POST | `/api/v1/payroll-profiles/` | `IsTenantMember` (write: Finance-or-Management) | Compensation profile CRUD |
+| GET/PATCH | `/api/v1/payroll-profiles/{id}/` | same | Retrieve/update |
+| GET | `/api/v1/payroll-profiles/mine/` | `IsTenantMember` | Caller's own profile |
+| POST | `/api/v1/payroll-profiles/bulk-upsert/` | Finance-or-Management | Create or update many profiles in one atomic request (`profiles: [...]`) |
+| POST | `/api/v1/salaries/{id}/recalculate-deductions/` | `IsFinance` | Refresh `deductions` from live loans/fines/advances |
+| GET | `/api/v1/salaries/projected-eom/` | `IsTenantMember` | JSON EOM preview |
+| GET | `/api/v1/salaries/projected-eom/preview/` | `IsTenantMember` | PDF; `employee_ids`, `download` |
+| POST | `/api/v1/salaries/generate-from-projected/` | `IsFinance` | Create pre-approved salaries |
+| POST | `/api/v1/salaries/bulk-export-txt/` | `IsFinance` | Bank upload file |
+
+Salary serializer now also returns `can_approve`, `can_reject`, `can_pay`, `can_cancel_payment`. Loan serializer returns `can_approve_at` (object of four booleans) and `can_pay`.

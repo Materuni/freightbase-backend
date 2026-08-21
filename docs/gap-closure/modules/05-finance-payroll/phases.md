@@ -40,10 +40,25 @@
 - [x] Tests: self-service scoping (employee A cannot see employee B's records via `mine`/`as_guarantor`), deduction estimate correctness, cross-tenant isolation (same user, two tenant memberships, zero leakage)
 - [x] Docs updated; `README.md` tracker row updated
 
-## Explicitly out of scope (not forgotten — see `prd.md` §2 and `rules.md`)
-- `ProjectedEndOfMonthView`/`...PreviewView`/`GenerateSalariesFromProjectedView` — separate payroll-batch-generation subsystem, own phase or follow-on if requested
-- `SalaryBulkExportTxtView` — bank export file format is unconfirmable without a sample from the business
-- `Salary.process_deductions()` — appears superseded by `_apply_payment_deduction_side_effects()`; confirm genuinely dead before Phase B decides whether to port anything from it
+## Phase D — PayrollProfile + projected EOM + bank TXT
+**Status:** ✅ Done (2026-08-20)
+**Depends on:** Phases A–C (this module) — met
+
+- [x] `PayrollProfile` model (tenant-scoped, one per employee): `base_salary`, `currency`, `payment_method`, `account_number`. CRUD at `/api/v1/payroll-profiles/`. Finance-or-Management write; any tenant member read.
+- [x] `POST /api/v1/salaries/{id}/recalculate-deductions/` — HTTP surface for the existing model method
+- [x] `can_approve` / `can_reject` / `can_pay` / `can_cancel_payment` on Salary; `can_approve_at` / `can_pay` on Loan
+- [x] `GET /api/v1/salaries/projected-eom/` — JSON preview from profiles + `Salary.calculate_deductions()` (not a parallel Thosmamis EOM formula)
+- [x] `POST /api/v1/salaries/generate-from-projected/` — IsFinance; pre-approved unpaid Salary rows; mixed-currency selection rejected
+- [x] `GET /api/v1/salaries/projected-eom/preview/` — WeasyPrint PDF, department-grouped; 503 if WeasyPrint missing
+- [x] `POST /api/v1/salaries/bulk-export-txt/` — Thosmamis bank TXT format as-is
+- [x] Tests: profile uniqueness + permission negatives + tenant isolation; EOM preview excludes existing salaries; generate errors on duplicates; deductions match `calculate_deductions()`; Finance-only generate/TXT; mixed-currency generate rejected; TXT validation 400s; PDF content-type or 503
+- [x] Docs: this kit + `README.md` tracker row
+
+## Explicitly out of scope (not forgotten)
+- Leave-request UI (Module 1 Phase E, already in `apps.finance`)
+- Invoice aging top-debtors / InvoicePreviewView
+- Module 2 Client 360 payroll widgets
+- Thosmamis `_THREE_NAME_EMAILS` bank-export special-case list (another tenant's staff emails — not ported; beneficiary name uses `User.display_name`)
 
 ---
 

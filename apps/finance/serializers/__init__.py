@@ -7,11 +7,12 @@ from .leave_request import LeaveRequestSerializer
 from .loan import LoanSerializer
 from .loan_payment import LoanPaymentSerializer
 from .payment import PaymentSerializer
+from .payroll_profile import PayrollProfileSerializer
 from .salary import SalarySerializer
 from .salary_bulk_payment import SalaryBulkPaymentBatchSerializer
 
 __all__ = [
     "AdvanceSalaryRequestSerializer", "DeductionPaymentSerializer", "FineSerializer",
     "InvoiceSerializer", "InvoiceLineItemSerializer", "LeaveRequestSerializer", "LoanSerializer", "LoanPaymentSerializer",
-    "PaymentSerializer", "SalarySerializer", "SalaryBulkPaymentBatchSerializer",
+    "PaymentSerializer", "PayrollProfileSerializer", "SalarySerializer", "SalaryBulkPaymentBatchSerializer",
 ]

@@ -332,7 +332,7 @@ def test_reject_after_payment_is_blocked():
 
 
 def test_hod_cannot_reject_after_finance_is_the_last_approver():
-    """Two-level Thosmamis shape: operations HODs approve first; only Head
+    """Two-level approval: operations HODs approve first; only Head
     of Finance (last level) may un-approve before payment."""
     tenant = make_tenant("t_reject_last_level")
     hod = make_user("reject_last_hod", tenant, archetype="hod")

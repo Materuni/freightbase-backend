@@ -120,3 +120,48 @@ Plain FK to `Fine` (not a GenericForeignKey to Loan+Fine — see `rules.md`'s de
 `Salary.estimate_deductions_for(employee, month=None, year=None, base_salary=None)` — builds an unsaved `Salary(employee=..., month=..., year=...)` and calls `calculate_deductions()` on it, so the estimate always uses the exact same logic as a real salary run rather than a parallel implementation that could drift. Defaults to the current month/year. `base_salary` is optional (Freightbase has no per-tenant "current base salary" field on `User`/`Membership` the way Thosmamis's `User.base_salary` does — see `rules.md`); when omitted, the response reports the deduction total only, not a net figure.
 
 `SalaryViewSet.mine`/`my_deduction_estimate`, `LoanViewSet.mine`/`as_guarantor` — plain `@action(detail=False)` list endpoints filtering the same `get_queryset()` every other action on the viewset uses, scoped to `request.user`. No new permission class needed: `IsTenantMember` already guarantees the requester is a real member of the tenant, and the `employee=request.user`/`guarantor=request.user` filter is the entire self-service boundary.
+
+Phase D: when `base_salary` is omitted, `estimate_deductions_for()` now reads `PayrollProfile.base_salary` for that employee (if any) so the net figure is available without a query param.
+
+## 8. Data model (Phase D, 2026-08-20)
+
+### `PayrollProfile` (new)
+One compensation row per employee in the tenant schema. `employee` is a OneToOne → `accounts.User`. Fields: `base_salary`, `currency` (TZS/USD/ZMW), `payment_method` (cash/bank/cheque/mobile), `account_number`. Soft-delete via `StatusModel`. Not on `Membership` — that table is shared-schema and would leak pay data across tenants.
+
+## 9. Data-flow maps, Phase D (RULES.md §4 template)
+
+### Projected EOM preview
+- **Source:** `GET /api/v1/salaries/projected-eom/?month=&year=`
+- **Used by / read by:** `PayrollProfile` (base salary, currency, payment method, account number); `Salary.calculate_deductions()` / `loan_deduction_lines()` on an unsaved Salary; `Salary` rows for the period (to exclude already-generated employees); `home_department_for()` for PDF grouping
+- **Altered by / written to:** none (read-only)
+- **Final destination:** JSON payload consumed by the Projected EOM screen and by the PDF preview
+- **Tenant isolation check:** `PayrollProfile` and `Salary` live in the tenant schema; `TenantScopedMixin` + `IsTenantMember`
+
+### Generate salaries from projected
+- **Source:** `POST /api/v1/salaries/generate-from-projected/`
+- **Used by / read by:** same as preview; `approved_by_user_id` resolved against public `User` + this tenant's active `Membership`
+- **Altered by / written to:** creates `Salary` rows with `approval_status=approved`, `payment_status=not_paid`. Does **not** create `LoanPayment`/`DeductionPayment` or flip advances — that stays on `process_payment()`.
+- **Final destination:** `finance_salary` table; later pay/bulk-pay/TXT export
+- **Tenant isolation check:** Salary unique_together is per tenant schema; generate is IsFinance; cross-tenant test asserts tenant B cannot see generated rows
+
+### Bank TXT export
+- **Source:** `POST /api/v1/salaries/bulk-export-txt/`
+- **Used by / read by:** unpaid active `Salary` rows + each employee's `PayrollProfile.account_number` / `payment_method`
+- **Altered by / written to:** none
+- **Final destination:** `text/plain` attachment `salaries_bulk_{year}_{MM}.txt`
+- **Tenant isolation check:** queryset is tenant-schema `Salary.internal`; IDs from another tenant 400 as not found
+
+### PayrollProfile bulk upsert
+- **Source:** `POST /api/v1/payroll-profiles/bulk-upsert/`
+- **Used by / read by:** active `Membership` for this tenant (employee must be a member); existing `PayrollProfile` rows via `update_or_create`
+- **Altered by / written to:** `finance_payrollprofile` (create or update, revive soft-deleted)
+- **Final destination:** same as single-row write — EOM, TXT, estimate
+- **Tenant isolation check:** tenant schema + active-membership gate on every employee id; atomic transaction so a bad row saves nothing
+
+### PayrollProfile write
+- **Source:** `POST/PATCH /api/v1/payroll-profiles/`
+- **Used by / read by:** projected EOM, generate, bank TXT, `estimate_deductions_for()`
+- **Altered by / written to:** `finance_payrollprofile`
+- **Final destination:** compensation source of truth for the tenant
+- **Tenant isolation check:** tenant schema + OneToOne; cross-tenant test
+

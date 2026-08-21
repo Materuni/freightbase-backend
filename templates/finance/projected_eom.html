@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>{{ report_title }}</title>
+  <style>
+    body { font-family: Helvetica, Arial, sans-serif; font-size: 11px; color: #111; }
+    h1 { font-size: 16px; margin-bottom: 4px; }
+    h2 { font-size: 13px; margin: 18px 0 6px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+    th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; }
+    th { background: #f3f3f3; }
+    .meta { color: #555; margin-bottom: 16px; }
+    .right { text-align: right; }
+  </style>
+</head>
+<body>
+  <h1>{{ report_title }}</h1>
+  <p class="meta">For the end of {{ current_month_name }}, {{ current_year }} · {{ total_employees }} employees · Net {{ total_projected_salaries }} {{ summary.currency }}</p>
+  {% for dept_name, dept in sorted_departments %}
+    <h2>{{ dept_name }} ({{ dept.employee_count }} · {{ dept.percentage }}%)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Employee</th>
+          <th>Payment</th>
+          <th class="right">Base</th>
+          <th class="right">Deductions</th>
+          <th class="right">Net</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in dept.employees %}
+        <tr>
+          <td>{{ row.employee.full_name }}</td>
+          <td>{{ row.employee.payment_method }}</td>
+          <td class="right">{{ row.base_salary }} {{ row.currency }}</td>
+          <td class="right">{{ row.deductions }}</td>
+          <td class="right">{{ row.net_salary }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% empty %}
+    <p>No employees in this projection.</p>
+  {% endfor %}
+  <p class="meta">Generated {{ generated_at }}</p>
+</body>
+</html>

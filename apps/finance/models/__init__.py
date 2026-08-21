@@ -7,11 +7,12 @@ from .leave_request import LeaveRequest
 from .loan import Loan
 from .loan_payment import LoanPayment
 from .payment import Payment
+from .payroll_profile import PayrollProfile
 from .salary import Salary
 from .salary_bulk_payment import SalaryBulkPaymentBatch
 
 __all__ = [
     "AdvanceSalaryRequest", "DeductionPayment", "Fine",
     "Invoice", "InvoiceLineItem", "LeaveRequest", "Loan", "LoanPayment", "Payment",
-    "Salary", "SalaryBulkPaymentBatch",
+    "PayrollProfile", "Salary", "SalaryBulkPaymentBatch",
 ]

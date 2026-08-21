@@ -2,6 +2,49 @@
 
 ---
 
+### 2026-08-20 — Phase D complete (PayrollProfile, projected EOM, PDF, bank TXT)
+
+**Who/what:** same agent session as the re-verification entry below.
+
+**What was built:**
+- `PayrollProfile` + `/api/v1/payroll-profiles/` (Finance-or-Management write; `mine/`)
+- `POST /api/v1/salaries/{id}/recalculate-deductions/`
+- Salary `can_approve`/`can_reject`/`can_pay`/`can_cancel_payment`; Loan `can_approve_at`/`can_pay`
+- Projected EOM JSON + generate using `Salary.calculate_deductions()`; mixed-currency generate rejected
+- WeasyPrint PDF (`projected-eom/preview/`, 503 if missing); Docker system libs; `weasyprint>=63.1,<64`
+- Bank TXT `bulk-export-txt/` in Thosmamis format (hardcoded `3,3`; no `_THREE_NAME_EMAILS`)
+- Tests: `test_payroll_profile.py`, `test_projected_eom.py`. Full `apps/finance/tests`: 114 passed (2026-08-20).
+
+**What surprised you:** isolation test originally treated empty `results` as a fallback dict (`results or data`) and failed; fixed to prefer the paginated list. Thosmamis EOM loan filter still must not be copied — it omits `final_approval_status='Final_approval'`.
+
+**Next person should know:** generate creates pre-approved unpaid `Salary` rows; deduction side effects still happen on **pay**, not generate. `estimate_deductions_for()` now falls back to `PayrollProfile.base_salary`. Frontend kit is `freightbase-frontend/docs/gap-closure/modules/05-finance-payroll/`. Full backend suite 2026-08-20: 535 passed, 1 failed (`test_trip_status_not_writable_via_patch`) because `TripSerializer.read_only_fields` had been nested inside `get_truck_count` (unrelated dirty trip/fx work on this branch). Restored `read_only_fields` onto `Meta`; that test now passes. Do not lump remaining trip/fleet dirty files into the payroll commit.
+
+---
+
+### 2026-08-20 — Re-verification + Phase D start (PayrollProfile, projected EOM, PDF, bank TXT)
+
+**Who/what:** agent session implementing the confirmed Phase D + UI plan.
+
+**What was checked:**
+- `git log --oneline -- apps/finance/` since 2026-08-11: Phase A/B/C commits plus Module 1 Phase E leave requests and Module 4 Phase D invoice additional_charge — none of those add projected EOM or a compensation profile.
+- Spot-checked live Freightbase: `apps/finance/urls.py` (no projected-eom / bulk-export-txt / payroll-profiles); `Salary.calculate_deductions()` / `estimate_deductions_for()` present; `User`/`Membership` have no `base_salary`/`account_number`; no WeasyPrint in `requirements/base.txt`.
+- Re-read Thosmamis `salary_views.py` `_build_projected_eom_data` (L43–201), `SalaryBulkExportTxtView` (L797–881), `ProjectedEndOfMonthPreviewView` (L931–1021), `GenerateSalariesFromProjectedView` (L1024–1201). Confirmed Thosmamis EOM loan filter omits `final_approval_status='Final_approval'` while `Salary.calculate_deductions()` requires it.
+
+**What was found:**
+Phases A–C claims still hold. Remaining gap is exactly what `phases.md` had parked as out of scope: EOM preview/generate, PDF, bank TXT, and no persistent compensation fields. Frontend Module 5 flat file is stale (still says backend not started).
+
+**Decisions made:**
+- `PayrollProfile` in `apps.finance` (tenant schema), not `Membership` (shared schema).
+- EOM and generate call `Salary.calculate_deductions()` — do not port Thosmamis's parallel EOM loan filter.
+- Bank TXT format/validation ported as-is, including hardcoded `3,3` bank/branch columns. `_THREE_NAME_EMAILS` (Thosma staff emails) not ported.
+- Mixed-currency generate is rejected rather than summing incomparable currencies.
+- Generate still skips deduction side effects — those stay on `process_payment()`.
+
+**Next steps / open questions:**
+Implement D1–D4 then the frontend six-file kit + screens.
+
+---
+
 ### 2026-08-11 — Re-verification + Phase A scaffold and implementation
 
 **Who/what:** agent session, continuing the same gap-closure program session that caught and fully remediated a wrong-reference-repo mistake in Modules 3 and 4 (see those modules' `memory.md` and the program-wide `README.md` cross-module findings). This module's re-verification was performed entirely against the confirmed-correct repo from the start — no correction needed here.

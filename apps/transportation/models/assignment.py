@@ -142,6 +142,56 @@ class TruckAssignment(TimeStampedModel):
             vehicle=self.vehicle, liters=amount, truck_assignment=self, user=user, notes=notes,
         )
 
+    def recalculate_balance_attribution(self, user, notes=""):
+        """Re-derive carry-over attribution after late checkpoint entry.
+
+        Unlike attribute_balance_to_trip (correct at trip start), this adds
+        back consumption already recorded on this assignment:
+            carry_over = tank_now + consumed_on_trip − from_orders
+        Deletes prior balance-attribution rows and writes one corrected row.
+        """
+        from decimal import Decimal
+
+        from django.db import transaction as db_transaction
+        from django.db.models import Sum
+
+        from apps.fuel.models import TruckFuelBalance, TruckFuelTransaction
+        from apps.fuel.services.truck_fuel_service import TruckFuelService
+
+        if not self.vehicle_id:
+            return None
+
+        with db_transaction.atomic():
+            TruckFuelTransaction.objects.filter(
+                truck_assignment=self,
+                transaction_type="issuance",
+                fuel_order__isnull=True,
+                affects_balance=False,
+            ).delete()
+
+            balance = TruckFuelBalance.objects.filter(vehicle_id=self.vehicle_id).first()
+            current = balance.current_liters if balance else Decimal("0.00")
+
+            consumed_this_trip = (
+                TruckFuelTransaction.objects.filter(
+                    truck_assignment=self,
+                    transaction_type="consumption",
+                    affects_balance=True,
+                ).aggregate(s=Sum("liters"))["s"] or Decimal("0.00")
+            )
+            from_orders = self.compute_from_orders_liters()
+            amount = (current + consumed_this_trip - from_orders).quantize(Decimal("0.01"))
+            if amount <= 0:
+                return None
+
+            return TruckFuelService.record_trip_balance_attribution(
+                vehicle=self.vehicle,
+                liters=amount,
+                truck_assignment=self,
+                user=user,
+                notes=notes or "Recalculated carry-over after late checkpoint entry",
+            )
+
     def get_trip_fuel_liters_summary(self):
         """Trip-scoped fuel summary from orders, balance attribution, and
         checkpoints. Trimmed vs Thosmamis's `get_trip_fuel_liters_summary()`:

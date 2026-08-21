@@ -113,6 +113,40 @@ class TripViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             return Response({"detail": "Nothing to attribute."}, status=http_status.HTTP_200_OK)
         return Response({"liters": str(txn.liters), "transaction_id": str(txn.id)}, status=http_status.HTTP_201_CREATED)
 
+    @action(detail=True, methods=["post"], url_path="recalculate-carryover")
+    def recalculate_carryover(self, request, pk=None):
+        """Re-derive carry-over fuel attribution for all active assignments after
+        late checkpoint entry. Returns the refreshed fuel-summary payload."""
+        trip = self.get_object()
+        if trip.trip_status == "cancelled":
+            return Response({"detail": "Cannot recalculate a cancelled trip."}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        recalculated = []
+        for assignment in trip.truck_assignments.exclude(assignment_status="cancelled").select_related("vehicle", "driver"):
+            txn = assignment.recalculate_balance_attribution(
+                user=request.user,
+                notes=request.data.get("notes", ""),
+            )
+            recalculated.append({
+                "assignment_id": str(assignment.id),
+                "vehicle_plate": assignment.vehicle.plate_number if assignment.vehicle_id else None,
+                "new_carryover_liters": str(txn.liters) if txn else "0.00",
+            })
+
+        fuel_response = self.fuel_summary(request, pk=pk)
+        return Response({
+            "message": "Carry-over recalculated",
+            "recalculated": recalculated,
+            "summary": fuel_response.data,
+        }, status=http_status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get"], url_path="financial-summary")
+    def financial_summary(self, request, pk=None):
+        from apps.transportation.services.trip_financial_summary import get_trip_financial_summary
+
+        trip = self.get_object()
+        return Response(get_trip_financial_summary(trip))
+
 
 class TruckAssignmentViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = TruckAssignmentSerializer

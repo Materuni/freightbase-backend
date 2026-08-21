@@ -78,6 +78,37 @@ class Salary(StatusModel):
         """Total to debit from the branch: total_amount + transaction_charges."""
         return (self.total_amount or Decimal("0.00")) + (self.transaction_charges or Decimal("0.00"))
 
+    def _period(self):
+        return self.month or 1, self.year or 2000
+
+    def _active_loans_for_period(self):
+        from django.db.models import Q
+        from apps.finance.models import Loan
+
+        month, year = self._period()
+        return Loan.objects.filter(
+            employee=self.employee, payment_status="paid", final_approval_status="final_approval",
+        ).exclude(repayment_status="paid").filter(
+            Q(start_date__year__lt=year) | Q(start_date__year=year, start_date__month__lte=month)
+        )
+
+    def loan_deduction_lines(self):
+        """Per-loan breakdown using the same queryset as calculate_deductions()."""
+        lines = []
+        for loan in self._active_loans_for_period():
+            monthly = loan.calculate_monthly_payment()
+            remaining = loan.get_remaining_balance()
+            deduction = min(monthly, remaining)
+            if deduction <= 0:
+                continue
+            lines.append({
+                "loan": loan,
+                "monthly_payment": monthly,
+                "remaining_balance": remaining,
+                "deduction_amount": deduction,
+            })
+        return lines
+
     def calculate_deductions(self):
         """Sum this month's automatic deductions from active loans, fines,
         and advances -- read-only, does not create any payment records.
@@ -87,18 +118,13 @@ class Salary(StatusModel):
         remaining balance" rule for loans/fines."""
         from django.db.models import Q, Sum
 
-        from apps.finance.models import AdvanceSalaryRequest, Fine, Loan
+        from apps.finance.models import AdvanceSalaryRequest, Fine
 
         total = Decimal("0.00")
-        month, year = self.month or 1, self.year or 2000
+        month, year = self._period()
 
-        active_loans = Loan.objects.filter(
-            employee=self.employee, payment_status="paid", final_approval_status="final_approval",
-        ).exclude(repayment_status="paid").filter(
-            Q(start_date__year__lt=year) | Q(start_date__year=year, start_date__month__lte=month)
-        )
-        for loan in active_loans:
-            total += min(loan.calculate_monthly_payment(), loan.get_remaining_balance())
+        for line in self.loan_deduction_lines():
+            total += line["deduction_amount"]
 
         active_fines = Fine.objects.filter(
             employee=self.employee, payment_status__in=("not_paid", "partially_paid"), deduction_status="active",
@@ -148,6 +174,11 @@ class Salary(StatusModel):
         estimate_salary = cls(employee=employee, month=month or today.month, year=year or today.year)
         deductions = estimate_salary.calculate_deductions()
         result = {"deductions": deductions}
+        if base_salary is None:
+            from apps.finance.models import PayrollProfile
+            profile = PayrollProfile.objects.filter(employee=employee).first()
+            if profile is not None:
+                base_salary = profile.base_salary
         if base_salary is not None:
             base_salary = Decimal(str(base_salary))
             result["base_salary"] = base_salary

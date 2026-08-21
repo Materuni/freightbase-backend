@@ -30,7 +30,7 @@ Every prompt file ends with an instruction to open and start the *next* prompt i
 12. `other-modules/03-operations-clearance.md` — now inside `apps.clearance` — ✅ done, all Phases A–D, feature-complete for documented scope
 13. `01-accounts-branches/phase-E.md` — deferred driver/leave/client-overview work (not started, deliberately deferred — skip unless a human decides to pick it up)
 14. Module 4 Phases B–D (vehicle compliance, driver depth, trip financials) — now inside `apps.transportation` — ✅ done, all phases A–D, feature-complete for documented scope (Phase D built after Module 5, once its dependency was actually met — order flipped from this list, matches the real dependency)
-15. `other-modules/05-finance-payroll.md` — ✅ done, all Phases A–C, feature-complete for documented scope
+15. `other-modules/05-finance-payroll.md` — ✅ done, all Phases A–D, feature-complete for documented scope (Phase D: PayrollProfile + projected EOM + PDF + bank TXT, 2026-08-20)
 16. `other-modules/06-fuel-management.md` — **next actionable step**
 17. `other-modules/07-bond.md`
 18. `other-modules/09-letters.md`

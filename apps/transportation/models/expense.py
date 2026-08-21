@@ -67,10 +67,16 @@ class TransportationExpense(StatusModel):
         whatever the caller set them to; see class docstring)."""
         cash_request = self.cash_request
         self.amount_requested = cash_request.amount_requested
-        self.amount_approved = cash_request.amount_approved
+        self.amount_approved = (
+            cash_request.amount_approved
+            if cash_request.approval_status == "approved"
+            else None
+        )
         self.currency = cash_request.currency
 
-        if cash_request.payment_status == "paid":
+        if cash_request.status == "suspended":
+            self.operational_status = "cancelled"
+        elif cash_request.payment_status == "paid":
             self.operational_status = "paid"
         elif cash_request.approval_status == "rejected":
             self.operational_status = "cancelled"

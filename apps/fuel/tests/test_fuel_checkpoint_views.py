@@ -214,6 +214,28 @@ def test_attribute_fuel_balance_endpoint_nothing_to_attribute():
         assert resp.data["detail"] == "Nothing to attribute."
 
 
+def test_recalculate_carryover_endpoint_rebuilds_attribution():
+    tenant = make_tenant("t_view_recalc")
+    staff = make_user("view_recalc_staff", tenant)
+    with schema_context(tenant.schema_name):
+        trip, [assignment] = make_scenario("vrc")
+        TruckFuelBalance.objects.create(vehicle=assignment.vehicle, current_liters=Decimal("100"))
+        assignment.attribute_balance_to_trip(staff)
+        segment = make_segment("vrc", ratio="0.30")
+        FuelConsumptionCheckpoint.objects.create(
+            truck_assignment=assignment,
+            fuel_checkpoint=segment,
+            from_odometer_reading=Decimal("0"),
+            to_odometer_reading=Decimal("100"),
+        )
+
+        resp = call(TripViewSet, {"post": "recalculate_carryover"}, staff, tenant, pk=trip.id)
+        assert resp.status_code == 200, resp.data
+        assert resp.data["message"] == "Carry-over recalculated"
+        assert resp.data["summary"]["total_total_issued_liters"] is not None
+        assert len(resp.data["recalculated"]) == 1
+
+
 # -- cross-tenant isolation -------------------------------------------------
 
 def test_checkpoint_list_isolated_across_tenants():

@@ -1,7 +1,7 @@
 # Module 5: Finance (Payroll / HR-Finance) — PRD
 
-**Status:** 🟢 Feature-complete for documented scope — Phases A, B, and C all done
-**Last verified against live code:** 2026-08-11, re-verification pass against `thosmamis_backend` (the correct reference repo — see `docs/gap-closure/modules/03-operations-clearance/rules.md` for why that qualifier matters this session). `apps/finance/models/{salary,loan,fine,advance_salary,deduction_payment,salary_bulk_payment,invoice}.py` read in full; `views/{salary_views,loan_views,advance_salary_views,fine_views,invoice_views}.py` read for class/action lists.
+**Status:** 🟢 Feature-complete for documented scope — Phases A–D done (2026-08-20)
+**Last verified against live code:** 2026-08-20 — Phase D implemented and tested (`test_payroll_profile.py`, `test_projected_eom.py`). Leave requests, invoice aging, and Client 360 payroll widgets remain out of this module's documented scope.
 
 ## 1. Why this module matters
 
@@ -28,6 +28,13 @@ This is the biggest net-new build in the whole gap-closure program (alongside Mo
 - `Salary.estimate_deductions_for()` — a real implementation, unlike Thosmamis's own `User.salary_estimate()`, which is a stub in the live reference repo (see `rules.md`)
 - `MyLoansView`/`GuarantorLoansView`/`MySalariesView`-equivalent self-service endpoints
 
+**Phase D (this pass) — PayrollProfile + projected EOM + bank TXT:**
+- Tenant-scoped `PayrollProfile` (`base_salary`, `currency`, `payment_method`, `account_number`) — Thosmamis stored these on `User`; Freightbase cannot, `User` is shared-schema
+- Projected end-of-month JSON preview → generate (pre-approved salary rows), using `Salary.calculate_deductions()` as the single deduction engine
+- WeasyPrint PDF preview grouped by department
+- Bank bulk-upload TXT, Thosmamis format as-is (hardcoded bank/branch codes `3,3`)
+- HTTP `recalculate-deductions` and `can_*` serializer flags for the frontend
+
 ## 3. User stories
 
 - As a cashier, I need to pay an approved salary (single or in a batch) and have it debit a real branch balance, so payroll is never a status flag with no money behind it.
@@ -36,6 +43,8 @@ This is the biggest net-new build in the whole gap-closure program (alongside Mo
 - As an employee, I need to request a loan with a specific person named as guarantor, and have the guarantor stage gated to that specific person, not any HOD. (Phase B)
 - As a payroll accountant, I need loan/fine/advance deductions to apply automatically to the next salary run. (Phase B)
 - As an employee, I need to view my own salary estimate net of active deductions. (Phase C)
+- As a payroll accountant, I need to preview next month's salaries from current compensation and deductions, get a PDF signed off, then generate the batch. (Phase D)
+- As a cashier, I need a bank TXT file of unpaid bank salaries in the format the bank already accepts. (Phase D)
 
 ## 4. Acceptance criteria
 
@@ -45,6 +54,7 @@ This is the biggest net-new build in the whole gap-closure program (alongside Mo
 - [x] The 4-stage loan approval chain matches Thosmamis's behavior, including the guarantor stage being scoped to the specific named guarantor. (Phase B)
 - [x] Loan/fine/advance deductions apply automatically to the next salary run, and applying them twice does not double-deduct. (Phase B)
 - [x] An employee can view their own salary deduction estimate, scoped to their own real active loans/fines/advances. (Phase C)
+- [x] A month's payroll can be previewed from `PayrollProfile` + live deductions, generated as pre-approved unpaid `Salary` rows, and exported as a bank TXT. (Phase D)
 
 ## 5. Dependencies
 

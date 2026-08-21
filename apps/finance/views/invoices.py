@@ -18,7 +18,7 @@ class InvoiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = InvoiceSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
     filter_backends = [DjangoFilterBackend, SearchFilter]
-    filterset_fields = ["invoice_status", "invoice_type", "client"]
+    filterset_fields = ["invoice_status", "invoice_type", "client", "trip"]
     search_fields = ["invoice_number"]
 
     def get_queryset(self):

@@ -1,7 +1,7 @@
 from django.contrib import admin
 from apps.finance.models import (
     AdvanceSalaryRequest, DeductionPayment, Fine, Invoice, InvoiceLineItem,
-    LeaveRequest, Loan, LoanPayment, Payment, Salary, SalaryBulkPaymentBatch,
+    LeaveRequest, Loan, LoanPayment, Payment, PayrollProfile, Salary, SalaryBulkPaymentBatch,
 )
 
 @admin.register(Invoice)
@@ -68,3 +68,9 @@ class DeductionPaymentAdmin(admin.ModelAdmin):
 class LeaveRequestAdmin(admin.ModelAdmin):
     search_fields = ()
     list_filter = ("status", "approval_status", "payment_status")
+
+
+@admin.register(PayrollProfile)
+class PayrollProfileAdmin(admin.ModelAdmin):
+    search_fields = ("employee__email", "account_number")
+    list_filter = ("status", "currency", "payment_method")

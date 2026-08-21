@@ -8,6 +8,7 @@ from apps.finance.views.leave_request import LeaveRequestViewSet
 from apps.finance.views.loan import LoanViewSet
 from apps.finance.views.loan_payment import LoanPaymentViewSet
 from apps.finance.views.payments import PaymentViewSet
+from apps.finance.views.payroll_profile import PayrollProfileViewSet
 from apps.finance.views.salary import SalaryViewSet, SalaryBulkPaymentBatchViewSet
 
 app_name = "finance"
@@ -23,4 +24,5 @@ router.register("fines", FineViewSet, basename="fine")
 router.register("advance-salary-requests", AdvanceSalaryRequestViewSet, basename="advance-salary-request")
 router.register("deduction-payments", DeductionPaymentViewSet, basename="deduction-payment")
 router.register("leave-requests", LeaveRequestViewSet, basename="leave-request")
+router.register("payroll-profiles", PayrollProfileViewSet, basename="payroll-profile")
 urlpatterns = router.urls

@@ -20,7 +20,21 @@ class TransportationExpenseViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     filterset_fields = ["trip", "assignment", "category", "operational_status"]
 
     def get_queryset(self):
-        return TransportationExpense.internal.select_related("trip", "assignment", "cash_request")
+        return TransportationExpense.internal.select_related(
+            "trip",
+            "assignment__vehicle",
+            "assignment__trailer",
+            "assignment__driver",
+            "cash_request__requested_by",
+            "cash_request__category",
+        )
+
+    def list(self, request, *args, **kwargs):
+        trip_id = request.query_params.get("trip")
+        if trip_id:
+            from apps.transportation.services.expense_sync import ensure_expenses_for_trip
+            ensure_expenses_for_trip(trip_id)
+        return super().list(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         cash_request = serializer.validated_data["cash_request"]
