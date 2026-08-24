@@ -33,6 +33,17 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         from apps.tenants.models import Tenant
 
+        # Fresh/empty database (e.g. first boot against a new Neon instance):
+        # there is no history to repair and the tenants table doesn't exist
+        # yet — the plain migrate_schemas calls that follow in entrypoint.sh
+        # handle first-time setup fine on their own.
+        with connection.cursor() as cur:
+            cur.execute("SELECT to_regclass('public.tenants_tenant')")
+            if cur.fetchone()[0] is None:
+                self.stdout.write(self.style.SUCCESS(
+                    "repair_migration_state: fresh database, nothing to repair."))
+                return
+
         schemas = [get_public_schema_name()] + list(
             Tenant.objects.exclude(schema_name=get_public_schema_name())
             .values_list("schema_name", flat=True)
