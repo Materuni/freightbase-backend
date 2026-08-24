@@ -147,7 +147,7 @@ class Command(BaseCommand):
                 order_number=f"FO-{2026}{i+1:03d}", vehicle=random.choice(vehicles),
                 trip=random.choice(trips), provider=random.choice(providers), station=random.choice(stations),
                 liters_requested=liters, liters_issued=issued, unit_price=price,
-                total_cost=issued * price, order_status=st,
+                total_cost=issued * price, order_status=st, requested_by=owner,
             )
 
         # ── Clearance workflow: give a few files a real stage history ──────
