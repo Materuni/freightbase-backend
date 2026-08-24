@@ -22,7 +22,11 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
+        # --tmpfs: this suite is DDL-heavy (every provisioned tenant schema
+        # replays the full migration sequence) — an in-memory data dir removes
+        # fsync from every statement, and the CI database is throwaway anyway.
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
@@ -47,7 +51,10 @@ jobs:
       - name: Django system check
         run: python manage.py check
       - name: Run tests
-        run: pytest -q --durations=15
+        # -n 4: pytest-xdist across the runner's 4 vCPUs; pytest-django gives
+        # each worker its own database so django-tenants schemas stay isolated.
+        # --durations=15 keeps profiling the slowest tests per run.
+        run: pytest -q --durations=15 -n 4
 
   build:
     needs: test
