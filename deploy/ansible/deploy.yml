@@ -18,13 +18,8 @@
   hosts: production
   vars:
     app_dir: /opt/freightbase-backend
-    db_dir: /opt/freightbase-db
     app_domain: "{{ domain | default('api.shehena.co.tz') }}"
     legacy_api_domain: api.shehena.kezmak.co.tz
-    env_lines: "{{ lookup('file', env_file_path).splitlines() }}"
-    db_name: "{{ (env_lines | select('match', '^DB_NAME=') | first | default('DB_NAME=freightbase')).split('=', 1) | last }}"
-    db_user: "{{ (env_lines | select('match', '^DB_USER=') | first | default('DB_USER=freightbase')).split('=', 1) | last }}"
-    db_password: "{{ (env_lines | select('match', '^DB_PASSWORD=') | first).split('=', 1) | last }}"
 
   tasks:
     - name: Ensure shared proxy network exists
@@ -35,24 +30,10 @@
       changed_when: "'proxy' not in proxy_net.stdout"
 
     # ── Dedicated PostgreSQL (own compose project; survives app redeploys) ──
-    - name: Ensure database directory exists
-      ansible.builtin.file:
-        path: "{{ db_dir }}"
-        state: directory
-        mode: "0755"
-
-    - name: Render database compose file
-      ansible.builtin.template:
-        src: templates/db-compose.yml.j2
-        dest: "{{ db_dir }}/docker-compose.yml"
-        mode: "0600"
-
-    - name: Start database
-      ansible.builtin.command:
-        cmd: docker compose up -d
-        chdir: "{{ db_dir }}"
-      register: db_up
-      changed_when: "'Started' in db_up.stderr or 'Created' in db_up.stderr"
+    # Local database tasks removed 2026-08-24: production moved to Neon
+    # (us-east-1, DB_HOST in the ENV_FILE secret). The old droplet Postgres
+    # container ("freightbase-db") is stopped and kept only as a data
+    # archive — a deploy must not restart it.
 
     # ── Application ──
     - name: Ensure app directory exists
