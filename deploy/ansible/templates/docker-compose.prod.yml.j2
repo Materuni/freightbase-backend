@@ -20,7 +20,9 @@ services:
       # Multi-tenant: one router answers the apex API host AND every tenant
       # subdomain. TLS is a wildcard cert via DNS-01 (resolver "cloudflare",
       # configured in /opt/traefik) because HTTP-01 can't issue wildcards.
-      - traefik.http.routers.freightbase-api.rule=Host(`{{ app_domain }}`) || HostRegexp(`^[a-z0-9-]+\.{{ app_domain | replace('.', '\\.') }}$`)
+      # legacy_api_domain keeps the pre-cutover domain answering during the
+      # shehena.co.tz transition (2026-08-24). Remove once traffic is gone.
+      - traefik.http.routers.freightbase-api.rule=Host(`{{ app_domain }}`) || HostRegexp(`^[a-z0-9-]+\.{{ app_domain | replace('.', '\\.') }}$`) || Host(`{{ legacy_api_domain }}`) || HostRegexp(`^[a-z0-9-]+\.{{ legacy_api_domain | replace('.', '\\.') }}$`)
       # Higher than the frontend router: its wildcard (*.shehena...) would also
       # match api.shehena..., so the API must win explicitly, not by rule length.
       - traefik.http.routers.freightbase-api.priority=20
@@ -28,6 +30,8 @@ services:
       - traefik.http.routers.freightbase-api.tls.certresolver=cloudflare
       - traefik.http.routers.freightbase-api.tls.domains[0].main={{ app_domain }}
       - traefik.http.routers.freightbase-api.tls.domains[0].sans=*.{{ app_domain }}
+      - traefik.http.routers.freightbase-api.tls.domains[1].main={{ legacy_api_domain }}
+      - traefik.http.routers.freightbase-api.tls.domains[1].sans=*.{{ legacy_api_domain }}
       - traefik.http.services.freightbase-api.loadbalancer.server.port=8000
     depends_on:
       - redis

@@ -19,7 +19,8 @@
   vars:
     app_dir: /opt/freightbase-backend
     db_dir: /opt/freightbase-db
-    app_domain: "{{ domain | default('api.shehena.kezmak.co.tz') }}"
+    app_domain: "{{ domain | default('api.shehena.co.tz') }}"
+    legacy_api_domain: api.shehena.kezmak.co.tz
     env_lines: "{{ lookup('file', env_file_path).splitlines() }}"
     db_name: "{{ (env_lines | select('match', '^DB_NAME=') | first | default('DB_NAME=freightbase')).split('=', 1) | last }}"
     db_user: "{{ (env_lines | select('match', '^DB_USER=') | first | default('DB_USER=freightbase')).split('=', 1) | last }}"

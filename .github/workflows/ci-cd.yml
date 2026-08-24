@@ -116,4 +116,4 @@ jobs:
             -e ghcr_user="${{ github.actor }}" \
             -e ghcr_token="${{ secrets.GITHUB_TOKEN }}" \
             -e env_file_path="$(pwd)/prod.env" \
-            -e domain="${{ vars.DOMAIN || 'api.shehena.kezmak.co.tz' }}"
+            -e domain="${{ vars.DOMAIN || 'api.shehena.co.tz' }}"
