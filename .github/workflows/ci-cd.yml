@@ -13,6 +13,7 @@ jobs:
   # ── CI: system check + tests against real Postgres (django-tenants needs it) ──
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     services:
       db:
         image: postgres:16
@@ -46,7 +47,7 @@ jobs:
       - name: Django system check
         run: python manage.py check
       - name: Run tests
-        run: pytest -q
+        run: pytest -q --durations=15
 
   build:
     needs: test

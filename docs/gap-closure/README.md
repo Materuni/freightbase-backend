@@ -2,7 +2,11 @@
 
 **Purpose.** Freightbase is a copy of Thosmamis — the proven system already running Kezmak's first client — rebuilt with multi-tenant architecture (schema-per-tenant, subdomain routing, plan/billing) so it can be sold to more than one client. The tenant-architecture wrapper is already correct and largely built. What's missing is the business logic *inside* it: module by module, Freightbase needs to reach functional parity with Thosmamis.
 
-This folder is the working plan for two backend developers to close that gap in a structured, trackable way. Every module gets its own document set with: what Thosmamis has (the spec), what Freightbase currently has, a concrete gap list, tenant-configuration decisions, a phased implementation checklist, and acceptance criteria. Check items off as you go — these docs are the source of truth for progress, not a side artifact.
+This folder is the working plan for two backend developers to close that gap in a structured, trackable way.
+
+**AI & intelligence strategy (future features):** [ai-intelligence-strategy.md](ai-intelligence-strategy.md) — customs cargo visibility, AI roadmap, NTANCIS integration path.
+
+Every module gets its own document set with: what Thosmamis has (the spec), what Freightbase currently has, a concrete gap list, tenant-configuration decisions, a phased implementation checklist, and acceptance criteria. Check items off as you go — these docs are the source of truth for progress, not a side artifact.
 
 **Workflow rules live in `RULES.md` — read it before starting any module.** It covers the mandatory pre-implementation re-verification pass, the six required files per module, the phase-completion gate (tests + data-flow documentation), and the master-status update protocol. This isn't optional process overhead — Module 8's near-complete tracker status hid the fact that its actual core function didn't exist; `RULES.md` exists specifically to stop that from happening again.
 
