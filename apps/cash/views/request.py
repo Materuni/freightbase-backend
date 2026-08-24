@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
 from apps.branches.exceptions import InsufficientBalance
+from apps.cash.filters import CashRequestFilter
 from apps.cash.models import BulkPaymentBatch, CashRequest, CashSystemConfiguration
 from apps.cash.permissions import (
     can_process_payment, can_approve_at_level, can_reject_after_approval, is_eligible_approver,
@@ -40,7 +41,7 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = CashRequestSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
     filter_backends = [DjangoFilterBackend, SearchFilter]
-    filterset_fields = ["approval_status", "payment_status", "category", "trip", "clearance_file"]
+    filterset_class = CashRequestFilter
     search_fields = ["request_number", "description"]
 
     def get_queryset(self):

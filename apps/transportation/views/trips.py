@@ -7,6 +7,7 @@ from rest_framework.response import Response
 
 from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsOwnerOrHOD, IsTenantMember
+from apps.transportation.filters import TripFilter
 from apps.transportation.models import Trip, TruckAssignment
 from apps.transportation.serializers import TripSerializer, TruckAssignmentSerializer
 from apps.transportation.services import trip_lifecycle
@@ -16,7 +17,7 @@ class TripViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = TripSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
     filter_backends = [DjangoFilterBackend, SearchFilter]
-    filterset_fields = ['trip_status', 'direction', 'client', 'vehicle']
+    filterset_class = TripFilter
     search_fields = ["reference", "origin", "destination"]
 
     def get_queryset(self):

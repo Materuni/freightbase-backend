@@ -662,3 +662,30 @@ def test_reinvite_refreshes_pending_invite_and_list_includes_it():
         revoked = call(TeamInviteView, {"delete": "delete"}, owner, tenant, pk=second.data["id"])
         assert revoked.status_code == 204
         assert not WorkspaceInvite.objects.pending().filter(tenant=tenant).exists()
+
+
+def test_team_list_search_matches_name_and_skips_invites():
+    tenant = make_tenant("t_team_search")
+    owner = make_user("team_search_owner")
+    owner.first_name = "Amina"
+    owner.last_name = "Mwamba"
+    owner.save(update_fields=["first_name", "last_name"])
+    other = make_user("team_search_other")
+    other.first_name = "John"
+    other.last_name = "Doe"
+    other.save(update_fields=["first_name", "last_name"])
+    make_membership(owner, tenant, role="owner")
+    make_membership(other, tenant)
+    WorkspaceInvite.issue(email="pending.search@example.com", tenant=tenant, invited_by=owner)
+
+    with schema_context(tenant.schema_name):
+        listed = call(TeamView, {"get": "get"}, owner, tenant)
+        assert any(row.get("status") == "invited" for row in listed.data)
+
+        searched = call(TeamView, {"get": "get"}, owner, tenant, data={"search": "amina", "status": "active"})
+        assert searched.status_code == 200
+        names = [row["display_name"].lower() for row in searched.data]
+        assert any("amina" in name for name in names)
+        assert not any("john" in name for name in names)
+        assert all(row.get("user_id") for row in searched.data)
+        assert not any(row.get("status") == "invited" for row in searched.data)

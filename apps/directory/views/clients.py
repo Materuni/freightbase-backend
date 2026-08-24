@@ -14,10 +14,13 @@ class ClientFilter(django_filters.FilterSet):
     """Tabs treat clearance/transport as lanes (including `both`); the dropdown
     `service_type` filter stays exact so 'Clearance' vs 'Both' remain distinct."""
     service_tab = django_filters.CharFilter(method="filter_service_tab")
+    name = django_filters.CharFilter(lookup_expr="icontains")
+    email = django_filters.CharFilter(lookup_expr="icontains")
+    phone = django_filters.CharFilter(lookup_expr="icontains")
 
     class Meta:
         model = Client
-        fields = ["service_type", "status"]
+        fields = ["service_type", "status", "name", "email", "phone"]
 
     def filter_service_tab(self, queryset, name, value):
         if value == "clearance":

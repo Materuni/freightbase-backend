@@ -1,3 +1,4 @@
+from django.db.models import Q
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -25,8 +26,22 @@ class TeamView(APIView):
     permission_classes = [IsAuthenticated, IsTenantMember]
 
     def get(self, request):
-        members = Membership.objects.select_related("user").filter(tenant=request.tenant).order_by("created_at")
+        members = Membership.objects.select_related("user").filter(tenant=request.tenant)
+        status_filter = (request.query_params.get("status") or "").strip()
+        if status_filter:
+            members = members.filter(status=status_filter)
+        search = (request.query_params.get("search") or "").strip()
+        if search:
+            members = members.filter(
+                Q(user__first_name__icontains=search)
+                | Q(user__last_name__icontains=search)
+                | Q(user__email__icontains=search)
+            )
+        members = members.order_by("created_at")
         rows = list(_serialize_members(members))
+        # Type-to-search pickers only need members; pending invites have no user_id.
+        if search:
+            return Response(rows)
         include_code = IsOwnerOrHOD().has_permission(request, self)
         for invite in WorkspaceInvite.objects.pending().filter(tenant=request.tenant).order_by("created_at"):
             rows.append(serialize_invite(invite, include_code=include_code))
