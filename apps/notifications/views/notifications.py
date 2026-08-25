@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.permissions import IsTenantMember
-from apps.notifications.models import Notification
+from apps.notifications.models import NotificationMessage
 from apps.notifications.serializers import NotificationSerializer
 
 
@@ -14,10 +14,10 @@ class NotificationListView(APIView):
     permission_classes = [IsAuthenticated, IsTenantMember]
 
     def get(self, request):
-        qs = Notification.objects.filter(recipient=request.user)[:50]
+        qs = NotificationMessage.objects.filter(recipient=request.user)[:50]
         return Response({
             "results": NotificationSerializer(qs, many=True).data,
-            "unread_count": Notification.objects.filter(recipient=request.user, read_at__isnull=True).count(),
+            "unread_count": NotificationMessage.objects.filter(recipient=request.user, read_at__isnull=True).count(),
         })
 
 
@@ -25,7 +25,7 @@ class MarkNotificationReadView(APIView):
     permission_classes = [IsAuthenticated, IsTenantMember]
 
     def post(self, request, pk):
-        n = Notification.objects.filter(pk=pk, recipient=request.user).first()
+        n = NotificationMessage.objects.filter(pk=pk, recipient=request.user).first()
         if not n:
             return Response(status=404)
         if n.read_at is None:
@@ -38,5 +38,5 @@ class MarkAllNotificationsReadView(APIView):
     permission_classes = [IsAuthenticated, IsTenantMember]
 
     def post(self, request):
-        Notification.objects.filter(recipient=request.user, read_at__isnull=True).update(read_at=timezone.now())
+        NotificationMessage.objects.filter(recipient=request.user, read_at__isnull=True).update(read_at=timezone.now())
         return Response({"detail": "All notifications marked read."})

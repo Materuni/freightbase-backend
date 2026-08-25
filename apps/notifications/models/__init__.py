@@ -1,3 +1,4 @@
-from .notification import Notification
+from .notification_message import NotificationMessage
+from .notification_delivery import NotificationDelivery
 
-__all__ = ["Notification"]
+__all__ = ["NotificationMessage", "NotificationDelivery"]

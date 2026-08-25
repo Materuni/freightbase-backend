@@ -19,8 +19,10 @@ class Command(BaseCommand):
         if Tenant.objects.filter(schema_name=schema).exists():
             raise CommandError(f"Tenant with schema '{schema}' already exists.")
 
-        tenant = Tenant(name=options["name"], schema_name=schema, plan=options["plan"])
-        tenant.save()  # provisions the schema
+        tenant = Tenant(name=options["name"], schema_name=schema, plan=options["plan"], schema_status="pending")
+        tenant.create_schema(check_if_exists=True, verbosity=0)
+        tenant.schema_status = "ready"
+        tenant.save(update_fields=["schema_status"])
 
         domain = options["domain"] or f"{schema.replace(chr(95), chr(45))}.localhost"
         Domain.objects.create(domain=domain, tenant=tenant, is_primary=True)

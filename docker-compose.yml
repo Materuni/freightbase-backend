@@ -41,6 +41,32 @@ services:
       redis:
         condition: service_started
 
+  celery:
+    build: .
+    container_name: freightbase-celery
+    restart: unless-stopped
+    env_file: .env
+    command: celery -A freightbase worker -l info --concurrency=2
+    volumes:
+      - ./:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  celery-beat:
+    build: .
+    container_name: freightbase-celery-beat
+    restart: unless-stopped
+    env_file: .env
+    command: celery -A freightbase beat -l info
+    volumes:
+      - ./:/app
+    depends_on:
+      redis:
+        condition: service_started
+
   frontend:
     build:
       context: ../freightbase-frontend

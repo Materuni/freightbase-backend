@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from apps.accounts.models import User, Membership, WorkspaceInvite
+from apps.accounts.models import User, Membership, WorkspaceInvite, OTPCode
 
 
 @admin.register(User)
@@ -21,3 +21,9 @@ class WorkspaceInviteAdmin(admin.ModelAdmin):
     list_display = ("email", "tenant", "role", "expires_at", "accepted_at")
     list_filter = ("role",)
     search_fields = ("email", "code")
+
+
+@admin.register(OTPCode)
+class OTPCodeAdmin(admin.ModelAdmin):
+    list_display = ("phone", "purpose", "attempts", "expires_at", "consumed_at", "created_at")
+    search_fields = ("phone",)

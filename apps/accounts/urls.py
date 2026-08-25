@@ -2,7 +2,9 @@ from django.urls import path
 from apps.accounts.views.auth import (
     LoginView, RefreshView, MeView, HandoffLoginView, MyWorkspacesView,
     LogoutView, PasswordResetRequestView, PasswordResetConfirmView, VerifyTokenView,
+    CheckSubdomainView,
 )
+from apps.accounts.views.onboarding import WorkspaceStatusView, WorkspaceSetupView
 from apps.accounts.views.invite import InvitePreviewView, InviteAcceptView
 from apps.accounts.views.team import TeamView, TeamMemberView, TeamInviteView
 from apps.accounts.views.user_management import (
@@ -20,6 +22,9 @@ urlpatterns = [
     path("verify-token/", VerifyTokenView.as_view(), name="verify_token"),
     path("change-password/", ChangePasswordView.as_view(), name="change_password"),
     path("me/", MeView.as_view(), name="me"),
+    path("workspace-status/", WorkspaceStatusView.as_view(), name="workspace_status"),
+    path("workspace/", WorkspaceSetupView.as_view(), name="workspace_setup"),
+    path("check-subdomain/", CheckSubdomainView.as_view(), name="check_subdomain"),
     path("workspaces/", MyWorkspacesView.as_view(), name="my_workspaces"),
     path("invite/", InvitePreviewView.as_view(), name="invite_preview"),
     path("invite/accept/", InviteAcceptView.as_view(), name="invite_accept"),

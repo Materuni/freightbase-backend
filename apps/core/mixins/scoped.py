@@ -1,5 +1,7 @@
 from rest_framework.exceptions import PermissionDenied
 
+from apps.core.exceptions import WorkspaceNotReady
+
 
 class TenantScopedMixin:
     """Tenant views: schema is already switched by JWTTenantMiddleware, so
@@ -10,7 +12,15 @@ class TenantScopedMixin:
         tenant = getattr(self.request, "tenant", None)
         if tenant is None:
             raise PermissionDenied("No tenant context on this request.")
+        if tenant.schema_status != "ready":
+            raise WorkspaceNotReady()
         return tenant
+
+    def initial(self, request, *args, **kwargs):
+        tenant = getattr(request, "tenant", None)
+        if tenant is not None and tenant.schema_status != "ready":
+            raise WorkspaceNotReady()
+        super().initial(request, *args, **kwargs)
 
     def perform_destroy(self, instance):
         instance.soft_delete(changed_by=self.request.user)

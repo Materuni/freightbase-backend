@@ -123,6 +123,8 @@ def _tenant_schema_template(django_db_setup, django_db_blocker):
             TenantMixin.create_schema = create_schema
         _clone_schema(TEMPLATE_SCHEMA, self.schema_name)
         connection.set_schema_to_public()
+        from apps.tenants.models import Tenant
+        Tenant.objects.filter(pk=self.pk).update(schema_status="ready")
         return True
 
     with django_db_blocker.unblock():

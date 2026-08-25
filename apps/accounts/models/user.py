@@ -7,7 +7,17 @@ class User(AbstractUser, UUIDModel):
     """Platform user. Keeps Django's own is_active (auth backend needs it).
     Tenant membership lives on Membership, not here."""
     phone = models.CharField(max_length=20, blank=True)
+    phone_verified_at = models.DateTimeField(null=True, blank=True)
     is_platform_admin = models.BooleanField(default=False)
+
+    class Meta(AbstractUser.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["phone"],
+                condition=models.Q(phone_verified_at__isnull=False) & ~models.Q(phone=""),
+                name="unique_verified_phone",
+            ),
+        ]
 
     def __str__(self):
         return self.get_username()

@@ -36,6 +36,30 @@ services:
     depends_on:
       - redis
 
+  celery:
+    image: ${IMAGE}
+    restart: unless-stopped
+    env_file: .env
+    command: celery -A freightbase worker -l info --concurrency=2
+    volumes:
+      - media_data:/app/media
+    networks:
+      - default
+    depends_on:
+      - redis
+
+  celery-beat:
+    image: ${IMAGE}
+    restart: unless-stopped
+    env_file: .env
+    command: celery -A freightbase beat -l info
+    volumes:
+      - media_data:/app/media
+    networks:
+      - default
+    depends_on:
+      - redis
+
   redis:
     image: redis:7-alpine
     restart: unless-stopped

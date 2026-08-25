@@ -1,6 +1,7 @@
 from pathlib import Path
 from datetime import timedelta
 from decouple import config
+from celery.schedules import crontab
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -33,6 +34,7 @@ SHARED_APPS = [
     "django_filters",
     "drf_spectacular",
     "apps.core",
+    "apps.integrations",
     "apps.accounts",
     "apps.billing",
     "apps.analytics",
@@ -79,6 +81,17 @@ CELERY_RESULT_BACKEND = config("REDIS_URL", default="redis://redis:6379/0")
 CELERY_TASK_ALWAYS_EAGER = config("CELERY_TASK_ALWAYS_EAGER", default=False, cast=bool)
 CELERY_TASK_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["json"]
+# Requires celery beat in deploy compose — see docker-compose.prod.yml.j2
+CELERY_BEAT_SCHEDULE = {
+    "expire-ended-trials": {
+        "task": "apps.billing.tasks.trial_expiry.expire_ended_trials",
+        "schedule": crontab(hour=2, minute=0),
+    },
+    "notify-trials-expiring-soon": {
+        "task": "apps.billing.tasks.trial_expiry.notify_trials_expiring_soon",
+        "schedule": crontab(hour=6, minute=0),
+    },
+}
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -107,6 +120,10 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "apps.core.pagination.StandardPageNumberPagination",
     "PAGE_SIZE": 20,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_THROTTLE_RATES": {
+        "otp_request": "3/min",
+        "otp_verify": "10/min",
+    },
 }
 
 SIMPLE_JWT = {
@@ -114,6 +131,33 @@ SIMPLE_JWT = {
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
     "ROTATE_REFRESH_TOKENS": True,
 }
+
+# ── Integrations (SHARED — no tenant models) ───────────────────────────────
+SMS_PROVIDER = config("SMS_PROVIDER", default="nextsms")
+SMS_USERNAME = config("SMS_USERNAME", default="")
+SMS_PASSWORD = config("SMS_PASSWORD", default="")
+SMS_BASE_URL = config("SMS_BASE_URL", default="https://messaging-service.co.tz")
+SMS_SENDER_NAME = config("SMS_SENDER_NAME", default="FREIGHTBASE")
+SMS_BRAND_NAME = config("SMS_BRAND_NAME", default="Shehena")
+OTP_SMS_TEMPLATE = config(
+    "OTP_SMS_TEMPLATE",
+    default=(
+        "Karibu {brand}. Tumefurahi umejiunga nasi. "
+        "Nambari yako ya uthibitisho ni {code}. "
+        "Your verification code is {code}."
+    ),
+)
+
+EMAIL_PROVIDER = config("EMAIL_PROVIDER", default="django_smtp")
+EMAIL_HOST = config("EMAIL_HOST", default="")
+
+OTP_CODE_LENGTH = config("OTP_CODE_LENGTH", default=6, cast=int)
+OTP_EXPIRY_SECONDS = config("OTP_EXPIRY_SECONDS", default=300, cast=int)
+OTP_MAX_ATTEMPTS = config("OTP_MAX_ATTEMPTS", default=5, cast=int)
+OTP_REQUEST_RATE_LIMIT = config("OTP_REQUEST_RATE_LIMIT", default=3, cast=int)
+OTP_REQUEST_RATE_WINDOW_SECONDS = config("OTP_REQUEST_RATE_WINDOW_SECONDS", default=600, cast=int)
+
+ONBOARDING_ACCESS_LIFETIME = timedelta(minutes=30)
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Freightbase API",
