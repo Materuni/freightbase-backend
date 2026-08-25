@@ -1,8 +1,7 @@
-from decimal import Decimal
-
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status as http_status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -35,6 +34,22 @@ class LoanViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
             return [IsAuthenticated(), IsTenantMember(), IsFinance()]
         return super().get_permissions()
+
+    def perform_update(self, serializer):
+        loan = serializer.instance
+        if loan.employee_id != self.request.user.id:
+            raise PermissionDenied("Only the borrower can edit their loan request.")
+        if any(
+            status != "pending"
+            for status in (
+                loan.guarantor_approval_status,
+                loan.hod_approval_status,
+                loan.accountant_approval_status,
+                loan.final_approval_status,
+            )
+        ):
+            raise ValidationError("Cannot edit after approval has started.")
+        serializer.save()
 
     @action(detail=False, methods=["get"])
     def mine(self, request):

@@ -306,3 +306,50 @@ def test_loans_isolated_across_tenants():
         assert Loan.objects.count() == 1
     with schema_context(tenant_b.schema_name):
         assert Loan.objects.count() == 0
+
+
+# -- update guards -------------------------------------------------------------
+
+def test_borrower_can_update_before_approval():
+    tenant = make_tenant("t_loan_update_ok")
+    with schema_context(tenant.schema_name):
+        employee = make_user("loan_update_emp", tenant)
+        loan = make_loan(employee=employee, amount=Decimal("300000"))
+        resp = call(LoanViewSet, {"patch": "partial_update"}, employee, tenant, pk=loan.id, data={
+            "amount": "350000",
+            "description": "Updated purpose",
+        })
+        assert resp.status_code == 200, resp.data
+        loan.refresh_from_db()
+        assert loan.amount == Decimal("350000")
+        assert loan.description == "Updated purpose"
+
+
+def test_non_borrower_cannot_update_loan():
+    tenant = make_tenant("t_loan_update_denied")
+    with schema_context(tenant.schema_name):
+        employee = make_user("loan_update_emp2", tenant)
+        other = make_user("loan_update_other", tenant)
+        loan = make_loan(employee=employee)
+        resp = call(LoanViewSet, {"patch": "partial_update"}, other, tenant, pk=loan.id, data={"amount": "100000"})
+        assert resp.status_code == 403
+
+
+def test_cannot_update_after_guarantor_approval():
+    tenant = make_tenant("t_loan_update_late")
+    with schema_context(tenant.schema_name):
+        employee = make_user("loan_update_emp3", tenant)
+        guarantor = make_user("loan_update_guar", tenant)
+        loan = make_loan(employee=employee, guarantor=guarantor)
+        approve(loan.id, guarantor, tenant, "guarantor")
+        resp = call(LoanViewSet, {"patch": "partial_update"}, employee, tenant, pk=loan.id, data={"amount": "100000"})
+        assert resp.status_code == 400
+
+
+def test_update_rejects_invalid_amount():
+    tenant = make_tenant("t_loan_update_bad_amt")
+    with schema_context(tenant.schema_name):
+        employee = make_user("loan_update_emp4", tenant)
+        loan = make_loan(employee=employee)
+        resp = call(LoanViewSet, {"patch": "partial_update"}, employee, tenant, pk=loan.id, data={"amount": "0"})
+        assert resp.status_code == 400

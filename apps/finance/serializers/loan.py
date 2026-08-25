@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 from apps.core.permissions import IsFinance
 from apps.finance.models import Loan
@@ -60,3 +62,12 @@ class LoanSerializer(serializers.ModelSerializer):
         if not request:
             return False
         return obj.is_fully_approved() and obj.payment_status != "paid" and IsFinance().has_permission(request, None)
+
+    def validate(self, attrs):
+        amount = attrs.get("amount", getattr(self.instance, "amount", None))
+        if amount is not None and Decimal(str(amount)) <= 0:
+            raise serializers.ValidationError({"amount": "Amount must be greater than 0."})
+        term = attrs.get("loan_term_months", getattr(self.instance, "loan_term_months", None))
+        if term is not None and term < 1:
+            raise serializers.ValidationError({"loan_term_months": "Loan term must be at least 1 month."})
+        return attrs

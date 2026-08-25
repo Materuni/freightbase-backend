@@ -398,6 +398,100 @@ def test_trip_expense_list_backfills_existing_cash_requests():
         assert expense.category == "fuel"
 
 
+# -- Trip financial summary (FX conversion) ------------------------------------
+
+def test_financial_summary_converts_paid_tzs_expense_to_usd_trip():
+    tenant = make_tenant("t_fin_fx_convert")
+    staff = make_user("fin_fx_staff", tenant)
+    with schema_context(tenant.schema_name):
+        from apps.transportation.services.trip_financial_summary import get_trip_financial_summary
+
+        trip = make_trip(
+            currency="USD",
+            quotation_amount=Decimal("4000.00"),
+            fx_rates={"USD": 1, "TZS": float(Decimal("1") / Decimal("2700"))},
+        )
+        cash_request = CashRequest.objects.create(
+            description="Mileage",
+            amount_requested=Decimal("500000"),
+            amount_approved=Decimal("500000"),
+            amount_paid=Decimal("500000"),
+            currency="TZS",
+            approval_status="approved",
+            payment_status="paid",
+            requested_by=staff,
+            trip=trip,
+            is_transportation_request=True,
+        )
+        expense = TransportationExpense.objects.get(cash_request=cash_request)
+        expense.operational_status = "paid"
+        expense.amount_approved = Decimal("500000")
+        expense.save(update_fields=["operational_status", "amount_approved", "updated_at"])
+
+        summary = get_trip_financial_summary(trip)
+        assert Decimal(summary["actual_spend"]) == Decimal("185.19")
+        assert Decimal(summary["variance"]) == Decimal("3814.81")
+        assert summary["margin_percent"] < 100
+        assert "TZS" in summary["expenses_by_currency"]
+        assert summary["missing_fx_currencies"] == []
+
+
+def test_financial_summary_missing_fx_excludes_foreign_spend():
+    tenant = make_tenant("t_fin_fx_missing")
+    staff = make_user("fin_fx_missing_staff", tenant)
+    with schema_context(tenant.schema_name):
+        from apps.transportation.services.trip_financial_summary import get_trip_financial_summary
+
+        trip = make_trip(currency="USD", quotation_amount=Decimal("4000.00"), fx_rates={"USD": 1})
+        cash_request = CashRequest.objects.create(
+            description="Mileage",
+            amount_requested=Decimal("500000"),
+            amount_paid=Decimal("500000"),
+            currency="TZS",
+            approval_status="approved",
+            payment_status="paid",
+            requested_by=staff,
+            trip=trip,
+            is_transportation_request=True,
+        )
+        expense = TransportationExpense.objects.get(cash_request=cash_request)
+        expense.operational_status = "paid"
+        expense.save(update_fields=["operational_status", "updated_at"])
+
+        summary = get_trip_financial_summary(trip)
+        assert Decimal(summary["actual_spend"]) == Decimal("0.00")
+        assert "TZS" in summary["missing_fx_currencies"]
+        assert Decimal(summary["expenses_by_currency"]["TZS"]["paid"]) == Decimal("500000.00")
+
+
+def test_financial_summary_converts_issued_fuel_in_foreign_currency():
+    tenant = make_tenant("t_fin_fx_fuel")
+    staff = make_user("fin_fx_fuel_staff", tenant)
+    with schema_context(tenant.schema_name):
+        from apps.fuel.models import FuelOrder, FuelProvider
+        from apps.transportation.services.trip_financial_summary import get_trip_financial_summary
+
+        trip = make_trip(
+            currency="USD",
+            quotation_amount=Decimal("4000.00"),
+            fx_rates={"USD": 1, "TZS": float(Decimal("1") / Decimal("2700"))},
+        )
+        provider = FuelProvider.objects.create(name="Lake Oil")
+        FuelOrder.objects.create(
+            trip=trip,
+            provider=provider,
+            requested_by=staff,
+            order_status="issued",
+            currency="TZS",
+            liters_requested=Decimal("1000"),
+            liters_issued=Decimal("1000"),
+            unit_price=Decimal("2700"),
+        )
+
+        summary = get_trip_financial_summary(trip)
+        assert Decimal(summary["fuel_cost"]) == Decimal("1000.00")
+        assert Decimal(summary["actual_spend"]) == Decimal("1000.00")
+
 
 # -- cross-tenant isolation ---------------------------------------------------
 
