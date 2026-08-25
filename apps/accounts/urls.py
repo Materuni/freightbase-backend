@@ -3,8 +3,9 @@ from apps.accounts.views.auth import (
     LoginView, RefreshView, MeView, HandoffLoginView, MyWorkspacesView,
     LogoutView, PasswordResetRequestView, PasswordResetConfirmView, VerifyTokenView,
     CheckSubdomainView,
+    WorkspaceHostView,
 )
-from apps.accounts.views.onboarding import WorkspaceStatusView, WorkspaceSetupView
+from apps.accounts.views.onboarding import WorkspaceStatusView, WorkspaceSetupView, SuggestSubdomainsView
 from apps.accounts.views.invite import InvitePreviewView, InviteAcceptView
 from apps.accounts.views.team import TeamView, TeamMemberView, TeamInviteView
 from apps.accounts.views.user_management import (
@@ -24,7 +25,9 @@ urlpatterns = [
     path("me/", MeView.as_view(), name="me"),
     path("workspace-status/", WorkspaceStatusView.as_view(), name="workspace_status"),
     path("workspace/", WorkspaceSetupView.as_view(), name="workspace_setup"),
+    path("suggest-subdomains/", SuggestSubdomainsView.as_view(), name="suggest_subdomains"),
     path("check-subdomain/", CheckSubdomainView.as_view(), name="check_subdomain"),
+    path("workspace-host/", WorkspaceHostView.as_view(), name="workspace_host"),
     path("workspaces/", MyWorkspacesView.as_view(), name="my_workspaces"),
     path("invite/", InvitePreviewView.as_view(), name="invite_preview"),
     path("invite/accept/", InviteAcceptView.as_view(), name="invite_accept"),

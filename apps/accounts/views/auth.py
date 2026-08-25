@@ -49,6 +49,54 @@ class CheckSubdomainView(APIView):
         })
 
 
+class WorkspaceHostView(APIView):
+    """Tell the frontend whether a workspace subdomain is active.
+
+    Used on tenant /login and /register pages so a stale registration URL
+    (e.g. muniko7f2e176e.localhost after rename) can show "sign in from the
+    main site" instead of "create a workspace". Runs on the public schema."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        from django.conf import settings
+        from django_tenants.utils import get_public_schema_name
+        from apps.tenants import subdomains
+        from apps.tenants.models import Domain
+
+        tenant = getattr(request, "tenant", None)
+        if tenant is not None and tenant.schema_name != get_public_schema_name():
+            domain_row = tenant.domains.filter(is_primary=True).first()
+            subdomain = domain_row.domain.split(".")[0] if domain_row else ""
+            return Response({
+                "found": True,
+                "subdomain": subdomain,
+                "workspace_domain": domain_row.domain if domain_row else "",
+                "tenant_name": tenant.name,
+            })
+
+        raw = (request.query_params.get("subdomain") or "").strip()
+        sub = subdomains.normalize(raw)
+        if not sub:
+            return Response({"found": False})
+
+        domain_name = f"{sub}.{settings.BASE_DOMAIN}"
+        domain_row = (
+            Domain.objects.filter(domain=domain_name, tenant__status="active")
+            .select_related("tenant")
+            .first()
+        )
+        if domain_row is None:
+            return Response({"found": False, "subdomain": sub})
+
+        return Response({
+            "found": True,
+            "subdomain": sub,
+            "workspace_domain": domain_row.domain,
+            "tenant_name": domain_row.tenant.name,
+        })
+
+
 class ResolveWorkspaceView(APIView):
     """Apex sign-in, step one (public schema): verify email/password and
     return the list of workspaces this user can enter, each with a one-time

@@ -23,7 +23,7 @@ def workspace_status_payload(tenant) -> dict:
     }
 
 
-def apply_workspace_update(tenant, data: dict) -> dict:
+def apply_workspace_update(tenant, data: dict, *, user=None) -> dict:
     update_fields = []
     if "company_name" in data and data.get("company_name"):
         tenant.name = data["company_name"]
@@ -34,11 +34,22 @@ def apply_workspace_update(tenant, data: dict) -> dict:
     if update_fields:
         tenant.save(update_fields=update_fields)
 
+    subdomain_changed = False
+    handoff_code = None
     if data.get("subdomain"):
         domain_row = tenant.domains.filter(is_primary=True).first()
         new_domain = f"{data['subdomain']}.{settings.BASE_DOMAIN}"
         if domain_row and domain_row.domain != new_domain:
             domain_row.domain = new_domain
             domain_row.save(update_fields=["domain"])
+            subdomain_changed = True
+            if user is not None:
+                from apps.accounts.models import LoginHandoff
 
-    return workspace_status_payload(tenant)
+                handoff_code = LoginHandoff.issue(user, tenant).code
+
+    payload = workspace_status_payload(tenant)
+    if subdomain_changed:
+        payload["subdomain_changed"] = True
+        payload["handoff_code"] = handoff_code
+    return payload

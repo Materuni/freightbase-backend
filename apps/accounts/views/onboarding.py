@@ -112,4 +112,31 @@ class WorkspaceSetupView(APIView):
 
         serializer = OnboardingWorkspaceSerializer(data=request.data, partial=True, context={"tenant": tenant})
         serializer.is_valid(raise_exception=True)
-        return Response(apply_workspace_update(tenant, serializer.validated_data))
+        return Response(apply_workspace_update(tenant, serializer.validated_data, user=request.user))
+
+
+class SuggestSubdomainsView(APIView):
+    """Suggest available workspace addresses derived from a company name."""
+
+    permission_classes = [IsAuthenticated, IsOwnerOrHOD]
+
+    def get(self, request):
+        from apps.tenants import subdomains
+
+        tenant = getattr(request, "tenant", None)
+        if tenant is None:
+            return Response({"detail": "No workspace context."}, status=status.HTTP_400_BAD_REQUEST)
+
+        company_name = request.query_params.get("company_name", "").strip()
+        if len(company_name) < 2:
+            return Response({"suggestions": []})
+
+        domain_row = tenant.domains.filter(is_primary=True).first()
+        exclude = request.query_params.get("exclude") or (
+            domain_row.domain.split(".")[0] if domain_row else None
+        )
+        suggestions = subdomains.suggest_from_company_name(
+            company_name,
+            exclude_subdomain=exclude or None,
+        )
+        return Response({"suggestions": suggestions})

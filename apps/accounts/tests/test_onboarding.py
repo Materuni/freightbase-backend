@@ -163,3 +163,41 @@ def test_verified_phone_cannot_be_used_by_second_account(starter_plan, public_te
     verify = _verify_phone(client_b)
     assert verify.status_code == 400
     assert "already linked" in str(verify.data)
+
+
+@pytest.mark.django_db
+def test_workspace_subdomain_change_returns_handoff(starter_plan):
+    from apps.accounts.models import LoginHandoff, Membership
+    from apps.accounts.services.workspace import apply_workspace_update
+
+    tenant = Tenant.objects.create(name="Thosma Logistics Ltd", schema_name="thosma_ws_test", schema_status="ready")
+    Domain.objects.create(domain=f"munikoabc12345.{settings.BASE_DOMAIN}", tenant=tenant, is_primary=True)
+    user = User.objects.create_user(username="thosmaowner", email="owner@thosma.test", password="securepass123")
+    Membership.objects.create(user=user, tenant=tenant, role="owner", status="active")
+
+    payload = apply_workspace_update(tenant, {"subdomain": "thosma-logistics", "company_name": "Thosma Logistics Ltd"}, user=user)
+
+    assert payload["subdomain"] == "thosma-logistics"
+    assert payload["subdomain_changed"] is True
+    assert payload["handoff_code"]
+    assert tenant.domains.get(is_primary=True).domain == f"thosma-logistics.{settings.BASE_DOMAIN}"
+    assert LoginHandoff.objects.filter(code=payload["handoff_code"], tenant=tenant, user=user).exists()
+
+
+@pytest.mark.django_db
+def test_workspace_host_found_and_missing(starter_plan, public_tenant):
+    from apps.accounts.views.auth import WorkspaceHostView
+    from rest_framework.test import APIRequestFactory
+
+    tenant = Tenant.objects.create(name="Thosma Logistics Ltd", schema_name="thosma_host_test", schema_status="ready")
+    Domain.objects.create(domain=f"thosma-logistics.{settings.BASE_DOMAIN}", tenant=tenant, is_primary=True)
+
+    factory = APIRequestFactory()
+    found = WorkspaceHostView.as_view()(factory.get("/", {"subdomain": "thosma-logistics"}, **APEX))
+    assert found.status_code == 200
+    assert found.data["found"] is True
+    assert found.data["tenant_name"] == "Thosma Logistics Ltd"
+
+    missing = WorkspaceHostView.as_view()(factory.get("/", {"subdomain": "muniko7f2e176e"}, **APEX))
+    assert missing.status_code == 200
+    assert missing.data["found"] is False
