@@ -181,6 +181,7 @@ def test_workspace_subdomain_change_returns_handoff(starter_plan):
     assert payload["subdomain_changed"] is True
     assert payload["handoff_code"]
     assert tenant.domains.get(is_primary=True).domain == f"thosma-logistics.{settings.BASE_DOMAIN}"
+    assert tenant.domains.filter(domain=f"munikoabc12345.{settings.BASE_DOMAIN}", is_primary=False).exists()
     assert LoginHandoff.objects.filter(code=payload["handoff_code"], tenant=tenant, user=user).exists()
 
 

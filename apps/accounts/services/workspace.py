@@ -1,6 +1,7 @@
 from django.conf import settings
 
 from apps.tenants import subdomains
+from apps.tenants.models import Domain
 
 
 def tenant_needs_company_setup(tenant) -> bool:
@@ -40,8 +41,16 @@ def apply_workspace_update(tenant, data: dict, *, user=None) -> dict:
         domain_row = tenant.domains.filter(is_primary=True).first()
         new_domain = f"{data['subdomain']}.{settings.BASE_DOMAIN}"
         if domain_row and domain_row.domain != new_domain:
-            domain_row.domain = new_domain
-            domain_row.save(update_fields=["domain"])
+            # Keep the previous hostname as a non-primary alias so
+            # TenantMainMiddleware still resolves the tab the user is on
+            # (deferred handoff stays on the old API host).
+            domain_row.is_primary = False
+            domain_row.save(update_fields=["is_primary"])
+            Domain.objects.update_or_create(
+                domain=new_domain,
+                defaults={"tenant": tenant, "is_primary": True},
+            )
+            Domain.objects.filter(tenant=tenant).exclude(domain=new_domain).update(is_primary=False)
             subdomain_changed = True
             if user is not None:
                 from apps.accounts.models import LoginHandoff
