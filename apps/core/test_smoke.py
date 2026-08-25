@@ -127,3 +127,16 @@ def test_seed_plans_is_idempotent():
     assert Plan.objects.count() == 3
     assert set(Plan.objects.values_list("code", flat=True)) == {"starter", "growth", "enterprise"}
     assert Entitlement.objects.count() == 6
+
+
+def test_workspace_not_ready_payload_is_machine_readable():
+    from rest_framework.views import exception_handler
+    from apps.core.exceptions import WorkspaceNotReady
+
+    for status in ("pending", "failed"):
+        resp = exception_handler(WorkspaceNotReady(schema_status=status), {})
+        assert resp is not None
+        assert resp.status_code == 503
+        assert resp.data["code"] == "workspace_not_ready"
+        assert resp.data["schema_status"] == status
+        assert resp.data["detail"]

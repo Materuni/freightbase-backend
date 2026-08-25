@@ -30,8 +30,9 @@ def build_me_payload(user: User, tenant) -> dict:
         "job_category_id": None,
         "job_category_name": None,
         "membership_status": membership.status if membership else None,
+        "schema_status": tenant.schema_status if tenant is not None else None,
     }
-    if tenant is not None:
+    if tenant is not None and tenant.schema_status == "ready":
         from django_tenants.utils import schema_context
         from apps.departments.models.assignment import home_assignment_for
 

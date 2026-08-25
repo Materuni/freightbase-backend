@@ -201,3 +201,27 @@ def test_workspace_host_found_and_missing(starter_plan, public_tenant):
     missing = WorkspaceHostView.as_view()(factory.get("/", {"subdomain": "muniko7f2e176e"}, **APEX))
     assert missing.status_code == 200
     assert missing.data["found"] is False
+
+
+@pytest.mark.django_db
+def test_workspace_setup_allowed_while_schema_pending(starter_plan):
+    from rest_framework.test import APIRequestFactory, force_authenticate
+    from apps.accounts.models import Membership
+    from apps.accounts.views.onboarding import WorkspaceSetupView
+
+    tenant = Tenant.objects.create(
+        name="My Workspace", schema_name="pending_setup_test", schema_status="pending",
+    )
+    Domain.objects.create(domain=f"pendingsetup.{settings.BASE_DOMAIN}", tenant=tenant, is_primary=True)
+    user = User.objects.create_user(username="pendingowner", email="owner@pending.test", password="securepass123")
+    Membership.objects.create(user=user, tenant=tenant, role="owner", status="active")
+
+    req = APIRequestFactory().patch("/", {"company_name": "Acme Logistics"}, format="json")
+    req.tenant = tenant
+    force_authenticate(req, user=user)
+    resp = WorkspaceSetupView.as_view()(req)
+
+    assert resp.status_code == 200
+    tenant.refresh_from_db()
+    assert tenant.name == "Acme Logistics"
+    assert tenant.schema_status == "pending"

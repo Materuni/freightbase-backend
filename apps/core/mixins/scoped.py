@@ -13,13 +13,13 @@ class TenantScopedMixin:
         if tenant is None:
             raise PermissionDenied("No tenant context on this request.")
         if tenant.schema_status != "ready":
-            raise WorkspaceNotReady()
+            raise WorkspaceNotReady(schema_status=tenant.schema_status)
         return tenant
 
     def initial(self, request, *args, **kwargs):
         tenant = getattr(request, "tenant", None)
         if tenant is not None and tenant.schema_status != "ready":
-            raise WorkspaceNotReady()
+            raise WorkspaceNotReady(schema_status=tenant.schema_status)
         super().initial(request, *args, **kwargs)
 
     def perform_destroy(self, instance):

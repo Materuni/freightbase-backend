@@ -45,6 +45,7 @@ def test_me_view_returns_archetype_for_active_member():
     assert resp.status_code == 200
     assert resp.data["role"] == "owner"
     assert resp.data["archetype"] == "finance"
+    assert resp.data["schema_status"] == "ready"
 
 
 def test_me_view_returns_profile_fields():
@@ -100,6 +101,36 @@ def test_me_view_archetype_none_when_no_active_membership():
     assert resp.status_code == 200
     assert resp.data["role"] is None
     assert resp.data["archetype"] is None
+    assert resp.data["schema_status"] == "ready"
+
+
+def test_me_view_pending_skips_tenant_schema_lookups():
+    tenant = Tenant.objects.create(
+        schema_name="t_self_me_pending", name="Pending Workspace", schema_status="pending",
+    )
+    user = make_user("me_pending")
+    make_membership(user, tenant, role="owner")
+
+    req = APIRequestFactory().get("/")
+    req.tenant = tenant
+    force_authenticate(req, user=user)
+    resp = MeView.as_view()(req)
+
+    assert resp.status_code == 200
+    assert resp.data["schema_status"] == "pending"
+    assert resp.data["job_category_id"] is None
+    assert resp.data["job_category_name"] is None
+
+
+def test_me_view_schema_status_null_without_tenant():
+    user = make_user("me_no_tenant")
+    req = APIRequestFactory().get("/")
+    req.tenant = None
+    force_authenticate(req, user=user)
+    resp = MeView.as_view()(req)
+
+    assert resp.status_code == 200
+    assert resp.data["schema_status"] is None
 
 
 def test_login_serializer_returns_archetype():

@@ -41,7 +41,7 @@ class IsTenantMember(BasePermission):
             return False
         if tenant.schema_status != "ready":
             from apps.core.exceptions import WorkspaceNotReady
-            raise WorkspaceNotReady()
+            raise WorkspaceNotReady(schema_status=tenant.schema_status)
         if getattr(request.user, "is_platform_admin", False):
             return True
         from apps.accounts.models import Membership
