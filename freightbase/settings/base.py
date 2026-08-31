@@ -159,11 +159,47 @@ OTP_REQUEST_RATE_WINDOW_SECONDS = config("OTP_REQUEST_RATE_WINDOW_SECONDS", defa
 
 ONBOARDING_ACCESS_LIFETIME = timedelta(minutes=30)
 
+
+def _spectacular_servers():
+    """Swagger Try-it-out hosts. Public routes hit the apex; everything else
+    needs a tenant subdomain. Local docker-compose publishes the API on 8010."""
+    if DEBUG or BASE_DOMAIN in ("localhost", "127.0.0.1"):
+        return [
+            {
+                "url": "http://localhost:8010",
+                "description": "Public (apex) — register, resolve, onboarding, plans",
+            },
+            {
+                "url": "http://{tenant}.localhost:8010",
+                "description": "Tenant workspace",
+                "variables": {"tenant": {"default": "demo"}},
+            },
+        ]
+    return [
+        {
+            "url": f"https://{BASE_DOMAIN}",
+            "description": "Public (apex) — register, resolve, onboarding, plans",
+        },
+        {
+            "url": f"https://{{tenant}}.{BASE_DOMAIN}",
+            "description": "Tenant workspace",
+            "variables": {"tenant": {"default": "demo"}},
+        },
+    ]
+
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Freightbase API",
-    "DESCRIPTION": "Multi-tenant logistics, clearing & forwarding platform.",
+    "DESCRIPTION": (
+        "Multi-tenant logistics, clearing & forwarding platform.\n\n"
+        "Public routes (register, resolve, OTP/onboarding, invite, plans) are "
+        "served on the API apex. Every other route requires a tenant "
+        "subdomain. Authenticate with JWT Bearer via Authorize; use the "
+        "Servers dropdown to switch between apex and a tenant host."
+    ),
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "SERVERS": _spectacular_servers(),
 }
 
 # TenantMainMiddleware resolves the tenant from the request subdomain
@@ -218,6 +254,15 @@ USE_I18N = True
 USE_TZ = True
 
 CORS_ALLOWED_ORIGINS = [o.strip() for o in config("CORS_ALLOWED_ORIGINS", default="").split(",") if o.strip()]
+# Swagger UI on the API apex issues Try-it-out calls to tenant hosts, which
+# is cross-origin. Include local + current and legacy production apexes.
+for _swagger_origin in (
+    "http://localhost:8010",
+    "https://api.shehena.co.tz",
+    "https://api.shehena.kezmak.co.tz",
+):
+    if _swagger_origin not in CORS_ALLOWED_ORIGINS:
+        CORS_ALLOWED_ORIGINS.append(_swagger_origin)
 CORS_ALLOW_CREDENTIALS = True
 # Tenant frontends live on dynamic subdomains, so a per-origin whitelist can't
 # work — regexes cover <tenant>.<domain>. Extra prod regexes come from the env

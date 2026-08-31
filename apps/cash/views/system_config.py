@@ -1,6 +1,7 @@
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import extend_schema
 
 from apps.core.permissions import IsTenantMember, IsOwnerOrHOD
 from apps.cash.models import CashSystemConfiguration
@@ -20,10 +21,16 @@ class CashSystemConfigurationView(APIView):
             return [IsAuthenticated(), IsTenantMember(), IsOwnerOrHOD()]
         return super().get_permissions()
 
+    @extend_schema(summary="Get cash-request approval policy", responses={200: CashSystemConfigurationSerializer})
     def get(self, request):
         config = CashSystemConfiguration.get_or_create_default()
         return Response(CashSystemConfigurationSerializer(config).data)
 
+    @extend_schema(
+        summary="Update cash-request approval policy",
+        request=CashSystemConfigurationSerializer,
+        responses={200: CashSystemConfigurationSerializer},
+    )
     def patch(self, request):
         config = CashSystemConfiguration.get_or_create_default()
         serializer = CashSystemConfigurationSerializer(config, data=request.data, partial=True)

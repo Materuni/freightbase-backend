@@ -2,8 +2,10 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import extend_schema
 
 from apps.core.permissions import IsTenantMember
+from apps.accounts.schema import TAG_AUTH_TENANT, DetailResponse, ChangePlanRequest
 from apps.billing.models import Plan, Subscription
 from apps.billing.serializers import PlanSerializer, SubscriptionSerializer
 from apps.billing.services import change_plan
@@ -15,6 +17,7 @@ class PublicPlansView(APIView):
     Configuration Console, never a hardcoded list in frontend code."""
     permission_classes = [AllowAny]
 
+    @extend_schema(summary="List public pricing plans", responses={200: PlanSerializer(many=True)})
     def get(self, request):
         plans = Plan.objects.all()  # StatusModel default manager = active only
         return Response(PlanSerializer(plans, many=True).data)
@@ -24,6 +27,11 @@ class MySubscriptionView(APIView):
     """The current tenant's subscription — powers the in-app Billing page."""
     permission_classes = [IsAuthenticated, IsTenantMember]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Current workspace subscription",
+        responses={200: SubscriptionSerializer, 404: DetailResponse},
+    )
     def get(self, request):
         subscription = getattr(request.tenant, "subscription", None)
         if subscription is None:
@@ -39,6 +47,12 @@ class ChangePlanView(APIView):
     as inviting sales to adjust an account manually."""
     permission_classes = [IsAuthenticated, IsTenantMember]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Change the workspace plan",
+        request=ChangePlanRequest,
+        responses={200: SubscriptionSerializer, 400: DetailResponse, 403: DetailResponse, 404: DetailResponse},
+    )
     def post(self, request):
         from apps.accounts.models import Membership
         is_admin = Membership.objects.filter(

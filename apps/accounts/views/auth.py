@@ -10,7 +10,18 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from drf_spectacular.utils import extend_schema
 
+from apps.accounts.schema import (
+    TAG_AUTH_PUBLIC, TAG_AUTH_TENANT,
+    DetailResponse, RegisterResponse, ResolveResponse,
+    SubdomainCheckResponse, SUBDOMAIN_VALUE_PARAM,
+    WorkspaceHostResponse, WORKSPACE_HOST_SUBDOMAIN_PARAM,
+    HandoffRequest, TenantSessionResponse,
+    RefreshRequest, RefreshResponse, MeResponse,
+    LogoutRequest, PasswordResetRequest, PasswordResetConfirmRequest,
+    VerifyTokenResponse, MyWorkspacesResponse,
+)
 from apps.accounts.serializers import LoginSerializer, TenantRegistrationSerializer, ResolveWorkspaceSerializer, UpdateProfileSerializer, build_me_payload
 from apps.accounts.models import Membership, LoginHandoff, User
 
@@ -20,6 +31,16 @@ class RegisterTenantView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        tags=[TAG_AUTH_PUBLIC],
+        summary="Register a new workspace",
+        description=(
+            "Public apex. Creates the tenant and owner, returns an onboarding JWT "
+            "(not a workspace access token). Next: OTP request/verify, then onboarding/complete."
+        ),
+        request=TenantRegistrationSerializer,
+        responses={201: RegisterResponse},
+    )
     def post(self, request):
         s = TenantRegistrationSerializer(data=request.data)
         s.is_valid(raise_exception=True)
@@ -32,6 +53,12 @@ class CheckSubdomainView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        tags=[TAG_AUTH_PUBLIC],
+        summary="Check subdomain availability",
+        parameters=[SUBDOMAIN_VALUE_PARAM],
+        responses={200: SubdomainCheckResponse},
+    )
     def get(self, request):
         from django.conf import settings
         from apps.tenants import subdomains
@@ -58,6 +85,12 @@ class WorkspaceHostView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        tags=[TAG_AUTH_PUBLIC],
+        summary="Resolve whether a workspace host is active",
+        parameters=[WORKSPACE_HOST_SUBDOMAIN_PARAM],
+        responses={200: WorkspaceHostResponse},
+    )
     def get(self, request):
         from django.conf import settings
         from django_tenants.utils import get_public_schema_name
@@ -105,6 +138,16 @@ class ResolveWorkspaceView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        tags=[TAG_AUTH_PUBLIC],
+        summary="Resolve workspaces for an existing account",
+        description=(
+            "Public apex. Verifies email/password and returns one-time handoff codes. "
+            "Complete sign-in on the tenant host via POST /api/v1/auth/handoff/."
+        ),
+        request=ResolveWorkspaceSerializer,
+        responses={200: ResolveResponse, 403: DetailResponse},
+    )
     def post(self, request):
         s = ResolveWorkspaceSerializer(data=request.data)
         s.is_valid(raise_exception=True)
@@ -122,6 +165,13 @@ class HandoffLoginView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Exchange a handoff code for a tenant session",
+        description="Tenant subdomain. Response shape matches login so the client can treat both the same.",
+        request=HandoffRequest,
+        responses={200: TenantSessionResponse, 400: DetailResponse, 403: DetailResponse},
+    )
     def post(self, request):
         code = request.data.get("code")
         tenant = getattr(request, "tenant", None)
@@ -153,11 +203,24 @@ class HandoffLoginView(APIView):
         })
 
 
+@extend_schema(
+    tags=[TAG_AUTH_TENANT],
+    summary="Sign in on a tenant workspace",
+    description="Tenant subdomain. Email + password. Returns JWT access/refresh plus role and archetype.",
+    request=LoginSerializer,
+    responses={200: TenantSessionResponse},
+)
 class LoginView(TokenObtainPairView):
     serializer_class = LoginSerializer
     permission_classes = [AllowAny]
 
 
+@extend_schema(
+    tags=[TAG_AUTH_TENANT],
+    summary="Refresh a tenant session",
+    request=RefreshRequest,
+    responses={200: RefreshResponse},
+)
 class RefreshView(TokenRefreshView):
     permission_classes = [AllowAny]
 
@@ -165,10 +228,21 @@ class RefreshView(TokenRefreshView):
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Current user",
+        responses={200: MeResponse},
+    )
     def get(self, request):
         tenant = getattr(request, "tenant", None)
         return Response(build_me_payload(request.user, tenant))
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Update current user profile",
+        request=UpdateProfileSerializer,
+        responses={200: MeResponse},
+    )
     def patch(self, request):
         tenant = getattr(request, "tenant", None)
         s = UpdateProfileSerializer(request.user, data=request.data, partial=True)
@@ -185,6 +259,11 @@ class MyWorkspacesView(APIView):
     tenant they want to jump to."""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="List workspaces for the signed-in user",
+        responses={200: MyWorkspacesResponse},
+    )
     def get(self, request):
         current_tenant = getattr(request, "tenant", None)
         memberships = Membership.objects.select_related("tenant").filter(user=request.user, status="active")
@@ -216,6 +295,12 @@ class LogoutView(APIView):
     way — matching Thosmamis's same reasoning for this specific endpoint."""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Log out and blacklist the refresh token",
+        request=LogoutRequest,
+        responses={200: DetailResponse, 400: DetailResponse},
+    )
     def post(self, request):
         refresh_token = request.data.get("refresh")
         if not refresh_token:
@@ -252,6 +337,12 @@ class PasswordResetRequestView(APIView):
     an actual email send the moment `EMAIL_BACKEND` exists."""
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        tags=[TAG_AUTH_PUBLIC],
+        summary="Request a password reset",
+        request=PasswordResetRequest,
+        responses={200: DetailResponse},
+    )
     def post(self, request):
         import logging
         logger = logging.getLogger(__name__)
@@ -272,6 +363,12 @@ class PasswordResetConfirmView(APIView):
     PasswordResetRequestView's docstring."""
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        tags=[TAG_AUTH_PUBLIC],
+        summary="Confirm a password reset",
+        request=PasswordResetConfirmRequest,
+        responses={200: DetailResponse, 400: DetailResponse},
+    )
     def post(self, request):
         uidb64 = request.data.get("uid")
         token = request.data.get("token")
@@ -304,5 +401,10 @@ class VerifyTokenView(APIView):
     check."""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Verify the current access token",
+        responses={200: VerifyTokenResponse},
+    )
     def get(self, request):
         return Response({"valid": True, "email": request.user.email})

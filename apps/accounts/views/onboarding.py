@@ -5,9 +5,16 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+from drf_spectacular.utils import extend_schema
 
 from apps.accounts.models import LoginHandoff
 from apps.accounts.permissions import IsOnboardingSession
+from apps.accounts.schema import (
+    TAG_AUTH_PUBLIC, TAG_AUTH_TENANT,
+    DetailResponse, OTP_THROTTLE_NOTE, OTPVerifiedResponse,
+    OnboardingCompleteResponse, WorkspaceStatusResponse,
+    SubdomainSuggestionsResponse, COMPANY_NAME_PARAM,
+)
 from apps.accounts.serializers import OTPRequestSerializer, OTPVerifySerializer, OnboardingWorkspaceSerializer
 from apps.accounts.services.phone import VERIFIED_PHONE_TAKEN, phone_already_verified
 from apps.accounts.services.otp import send_registration_otp, verify_registration_otp
@@ -21,6 +28,13 @@ class OTPRequestView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "otp_request"
 
+    @extend_schema(
+        tags=[TAG_AUTH_PUBLIC],
+        summary="Send a registration OTP",
+        description=OTP_THROTTLE_NOTE,
+        request=OTPRequestSerializer,
+        responses={200: DetailResponse, 400: DetailResponse},
+    )
     def post(self, request):
         serializer = OTPRequestSerializer(data=request.data, context={"user": request.user})
         serializer.is_valid(raise_exception=True)
@@ -36,6 +50,13 @@ class OTPVerifyView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "otp_verify"
 
+    @extend_schema(
+        tags=[TAG_AUTH_PUBLIC],
+        summary="Verify a registration OTP",
+        description=OTP_THROTTLE_NOTE,
+        request=OTPVerifySerializer,
+        responses={200: OTPVerifiedResponse, 400: DetailResponse},
+    )
     def post(self, request):
         serializer = OTPVerifySerializer(data=request.data, context={"user": request.user})
         serializer.is_valid(raise_exception=True)
@@ -63,6 +84,16 @@ class OTPVerifyView(APIView):
 class OnboardingCompleteView(APIView):
     permission_classes = [IsAuthenticated, IsOnboardingSession]
 
+    @extend_schema(
+        tags=[TAG_AUTH_PUBLIC],
+        summary="Finish onboarding and mint a handoff code",
+        description=(
+            "Requires the onboarding JWT and a verified phone. Returns a handoff code; "
+            "complete sign-in on the tenant host via POST /api/v1/auth/handoff/."
+        ),
+        request=None,
+        responses={200: OnboardingCompleteResponse, 400: DetailResponse},
+    )
     def post(self, request):
         if request.user.phone_verified_at is None:
             return Response({"detail": "Phone verification is required before entering your workspace."},
@@ -91,6 +122,12 @@ class WorkspaceStatusView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=[TAG_AUTH_PUBLIC],
+        summary="Poll workspace provisioning status",
+        description="Works with an onboarding JWT (apex) or a tenant session.",
+        responses={200: WorkspaceStatusResponse, 400: DetailResponse},
+    )
     def get(self, request):
         tenant = getattr(request, "tenant", None)
         if tenant is None:
@@ -105,6 +142,12 @@ class WorkspaceSetupView(APIView):
 
     permission_classes = [IsAuthenticated, IsOwnerOrHOD]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Update company name or subdomain",
+        request=OnboardingWorkspaceSerializer,
+        responses={200: WorkspaceStatusResponse, 400: DetailResponse},
+    )
     def patch(self, request):
         tenant = getattr(request, "tenant", None)
         if tenant is None:
@@ -120,6 +163,12 @@ class SuggestSubdomainsView(APIView):
 
     permission_classes = [IsAuthenticated, IsOwnerOrHOD]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Suggest available subdomains",
+        parameters=[COMPANY_NAME_PARAM],
+        responses={200: SubdomainSuggestionsResponse, 400: DetailResponse},
+    )
     def get(self, request):
         from apps.tenants import subdomains
 

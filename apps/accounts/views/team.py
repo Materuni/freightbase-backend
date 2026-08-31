@@ -3,11 +3,13 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import extend_schema
 
 from apps.core.permissions import IsOwnerOrHOD, IsTenantMember
 from apps.accounts.models import Membership, WorkspaceInvite
+from apps.accounts.schema import TAG_AUTH_TENANT, DetailResponse
 from apps.accounts.serializers.team import (
-    InviteMemberSerializer, apply_branch_assignment, apply_department_assignment,
+    InviteMemberSerializer, MemberSerializer, apply_branch_assignment, apply_department_assignment,
     resolve_branch, resolve_department, resolve_department_assignment,
     serialize_invite, serialize_member, serialize_members,
 )
@@ -25,6 +27,11 @@ class TeamView(APIView):
     """List workspace members; invite new ones (owner/admin/HOD)."""
     permission_classes = [IsAuthenticated, IsTenantMember]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="List workspace members and pending invites",
+        responses={200: MemberSerializer(many=True)},
+    )
     def get(self, request):
         members = Membership.objects.select_related("user").filter(tenant=request.tenant)
         status_filter = (request.query_params.get("status") or "").strip()
@@ -47,6 +54,12 @@ class TeamView(APIView):
             rows.append(serialize_invite(invite, include_code=include_code))
         return Response(rows)
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Invite a workspace member",
+        request=InviteMemberSerializer,
+        responses={201: MemberSerializer, 402: DetailResponse, 403: DetailResponse},
+    )
     def post(self, request):
         if not IsOwnerOrHOD().has_permission(request, self):
             return Response({"detail": "Only owners, admins, or heads of department can invite members."}, status=status.HTTP_403_FORBIDDEN)
@@ -74,6 +87,12 @@ class TeamMemberView(APIView):
     """Update a member's role, archetype, department, branch, or status (owner/admin/HOD)."""
     permission_classes = [IsAuthenticated, IsTenantMember]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Update a workspace member",
+        request=InviteMemberSerializer,
+        responses={200: MemberSerializer, 400: DetailResponse, 403: DetailResponse, 404: DetailResponse},
+    )
     def patch(self, request, pk):
         if not IsOwnerOrHOD().has_permission(request, self):
             return Response({"detail": "Only owners, admins, or heads of department can manage members."}, status=status.HTTP_403_FORBIDDEN)
@@ -237,6 +256,11 @@ class TeamInviteView(APIView):
     """Revoke a pending invite (owner/admin/HOD)."""
     permission_classes = [IsAuthenticated, IsTenantMember]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Revoke a pending invite",
+        responses={204: None, 403: DetailResponse, 404: DetailResponse},
+    )
     def delete(self, request, pk):
         if not IsOwnerOrHOD().has_permission(request, self):
             return Response({"detail": "Only owners, admins, or heads of department can manage invites."}, status=status.HTTP_403_FORBIDDEN)

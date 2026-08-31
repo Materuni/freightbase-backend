@@ -5,9 +5,11 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import extend_schema
 
 from apps.core.permissions import IsTenantMember, IsOwnerOrHOD
 from apps.accounts.models import Membership
+from apps.accounts.schema import TAG_AUTH_TENANT, DetailResponse, ChangePasswordRequest
 from apps.accounts.serializers.team import apply_department_assignment, serialize_members
 
 
@@ -17,6 +19,12 @@ class ChangePasswordView(APIView):
     can't authenticate at all)."""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Change password while signed in",
+        request=ChangePasswordRequest,
+        responses={200: DetailResponse, 400: DetailResponse},
+    )
     def post(self, request):
         current_password = request.data.get("current_password")
         new_password = request.data.get("new_password")
@@ -46,6 +54,11 @@ class UserRoleOptionsView(APIView):
     §4)."""
     permission_classes = [IsAuthenticated, IsTenantMember]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Role and archetype vocabulary",
+        responses={200: None},
+    )
     def get(self, request):
         return Response({
             "roles": [{"value": v, "label": l} for v, l in Membership.ROLE_CHOICES],
@@ -58,6 +71,11 @@ class UsersByDepartmentView(APIView):
     """Active members of `department_id`, in the current tenant."""
     permission_classes = [IsAuthenticated, IsTenantMember]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="List members in a department",
+        responses={200: None},
+    )
     def get(self, request, department_id):
         from apps.departments.models import DepartmentAssignment
         user_ids = DepartmentAssignment.objects.filter(department_id=department_id).values_list("user_id", flat=True)
@@ -75,6 +93,12 @@ class UserBulkUpdateView(APIView):
     changes."""
     permission_classes = [IsAuthenticated, IsTenantMember, IsOwnerOrHOD]
 
+    @extend_schema(
+        tags=[TAG_AUTH_TENANT],
+        summary="Bulk-update members",
+        request=None,
+        responses={200: None, 400: DetailResponse},
+    )
     def post(self, request):
         membership_ids = request.data.get("membership_ids") or []
         if not isinstance(membership_ids, list) or not membership_ids:

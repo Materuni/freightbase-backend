@@ -1,0 +1,74 @@
+# Freightbase API — frontend contract
+
+Swagger UI and the raw OpenAPI schema are the **live contract**. There is no
+maintained Postman collection. If a field, status code, or path in Swagger
+disagrees with this file, Swagger wins.
+
+## URLs
+
+| Env | Swagger UI | OpenAPI schema |
+|---|---|---|
+| Production | https://api.shehena.co.tz/api/docs/ | https://api.shehena.co.tz/api/schema/ |
+| Local | http://localhost:8010/api/docs/ | http://localhost:8010/api/schema/ |
+| Tenant try-it-out | `https://<tenant>.api.shehena.co.tz/api/docs/` | same host `/api/schema/` |
+
+The landing page at `https://api.shehena.co.tz/` links to `/api/docs/`.
+
+The pre-cutover hosts (`api.shehena.kezmak.co.tz` and `*.api.shehena.kezmak.co.tz`)
+still answer the same app during the domain transition. New work should use
+`shehena.co.tz`.
+
+## Two hosts
+
+Tenant isolation is **subdomain-based**, not JWT-claim-based.
+
+- **Apex** (`api.shehena.co.tz` / `localhost:8010`): register, resolve, OTP,
+  onboarding complete, invite preview/accept, subdomain checks, workspace-host,
+  workspace-status, public plans.
+- **Tenant** (`<tenant>.api.shehena.co.tz` / `<tenant>.localhost:8010`): login,
+  handoff, refresh, me, team, and every operations module (trips, clearance,
+  finance, cash, fleet, …). `GET /api/v1/plans/` is also readable here.
+
+In Swagger, use **Authorize** (`Bearer <access>`) and the **Servers** dropdown
+to switch between apex and a tenant host before Try it out. Trying a tenant
+route against the apex host 404s.
+
+## Signup
+
+1. `POST /api/v1/auth/register/` on the **apex** — `{admin_full_name, admin_email, admin_password}`.
+   Returns `onboarding_token` (not a workspace access token).
+2. Send `Authorization: Bearer <onboarding_token>` on:
+   - `POST /api/v1/auth/otp/request/` `{phone}` — throttled **3/min**
+   - `POST /api/v1/auth/otp/verify/` `{phone, code}` — throttled **10/min**
+3. `POST /api/v1/auth/onboarding/complete/` — returns `handoff_code` + `subdomain`.
+4. `POST /api/v1/auth/handoff/` on the **tenant** host `{code}` — returns
+   `access` / `refresh` plus `role` and `archetype`.
+
+Poll `GET /api/v1/auth/workspace-status/` while the tenant schema is
+provisioning (`schema_status`).
+
+## Existing login
+
+- Apex: `POST /api/v1/auth/resolve/` `{email, password}` → list of workspaces
+  each with a one-time `code`.
+- Tenant: `POST /api/v1/auth/handoff/` `{code}`, or direct
+  `POST /api/v1/auth/login/` `{email, password}` on that workspace host.
+
+Refresh: `POST /api/v1/auth/refresh/` `{refresh}` on the tenant host.
+Access tokens last 30 minutes; refresh tokens 7 days (rotated).
+
+## Pagination
+
+List endpoints use page-number pagination, not cursors:
+
+- `?page=` (1-based)
+- `?page_size=` (default 20, max 100)
+
+## Auth header
+
+```
+Authorization: Bearer <access>
+```
+
+Onboarding endpoints use the onboarding JWT from register, not the tenant
+access token.

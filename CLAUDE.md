@@ -39,6 +39,26 @@ That repo doesn't override anything here — `docs/gap-closure/` remains this re
 authority for implementation state. The shared system holds identity/business context
 and cross-project engineering principles.
 
+## API docs (Swagger is the contract)
+
+There is no maintained Postman collection. The live contract is the OpenAPI schema
+and Swagger UI (`/api/schema/`, `/api/docs/`, via drf-spectacular), generated from
+`freightbase.urls_docs` so both public-apex and tenant routes appear.
+
+- Production: `https://api.shehena.co.tz/api/docs/`
+- Local: `http://localhost:8010/api/docs/`
+- Standing frontend guide: `FRONTEND_API.md`
+
+When you add or change an endpoint or serializer field, update `@extend_schema`
+(and any `OpenApiParameter`) in the **same change**. A stale schema is worse than
+no schema. `@extend_schema` must be the **outermost** decorator when stacked with
+`@action` — inner annotations are silently dropped. Query parameters must be
+`OpenApiParameter(...)` instances, never plain dicts.
+
+New `include(...)` under `/api/` in `freightbase/urls.py` or `urls_public.py`
+must also be added to `SCHEMA_API_MODULES` and the urlpatterns in
+`freightbase/urls_docs.py`.
+
 ## Don't put secrets here
 
 No API keys, credentials, or `.env` contents in commits — this applies to both this

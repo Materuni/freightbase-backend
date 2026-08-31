@@ -2,6 +2,8 @@ from django.contrib import admin
 from django.urls import path, include
 from django.http import JsonResponse
 
+from freightbase.urls_docs import schema_view_patterns
+
 
 def health(_r):
     from django.db import connection
@@ -34,4 +36,5 @@ urlpatterns = [
     path("api/v1/", include("apps.letters.urls")),
     path("api/v1/", include("apps.billing.urls_public")),  # GET /plans/ — also readable from a tenant subdomain
     path("api/v1/billing/", include("apps.billing.urls")),
+    *schema_view_patterns,
 ]
