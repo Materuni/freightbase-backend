@@ -267,5 +267,11 @@ CORS_ALLOW_CREDENTIALS = True
 # Tenant frontends live on dynamic subdomains, so a per-origin whitelist can't
 # work — regexes cover <tenant>.<domain>. Extra prod regexes come from the env
 # (comma-separated) so new frontend domains never need a code change.
-CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://[a-z0-9-]+\.localhost:\d+$"]
+# Apex localhost / 127.0.0.1 are not covered by the tenant regex (no subdomain)
+# and are needed when a local Next.js app talks to the production API.
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    r"^http://[a-z0-9-]+\.localhost:\d+$",
+    r"^http://localhost:\d+$",
+    r"^http://127\.0\.0\.1:\d+$",
+]
 CORS_ALLOWED_ORIGIN_REGEXES += [r.strip() for r in config("CORS_ORIGIN_REGEXES", default="").split(",") if r.strip()]
