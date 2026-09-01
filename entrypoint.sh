@@ -11,6 +11,12 @@ if [ "$RUN_MIGRATIONS" = "true" ]; then
   # the checks below pass. No-op on healthy databases.
   echo "repair_migration_state"; python manage.py repair_migration_state
   echo "migrate_schemas --shared"; python manage.py migrate_schemas --shared --noinput
+  # Interrupted/retried signups leave Tenant rows with no Postgres schema.
+  # migrate_schemas --tenant would SET search_path to those names and die
+  # with "no schema has been selected to create in" — one ghost kills the
+  # deploy. Same kezmak-real-estate 2026-08-05 pattern: quarantine first,
+  # then migrate (SkipMissingSchemaExecutor also skips any still-in-flight).
+  echo "quarantine_phantom_tenants"; python manage.py quarantine_phantom_tenants
   echo "migrate_schemas --tenant"; python manage.py migrate_schemas --tenant --noinput
   echo "init_public_tenant"; python manage.py init_public_tenant
   echo "seed_plans"; python manage.py seed_plans

@@ -14,8 +14,8 @@ class Tenant(TenantMixin, StatusModel):
         ("1-10", "1–10 employees"),
         ("11-25", "11–25 employees"),
         ("26-50", "26–50 employees"),
-        ("51-200", "51–200 employees"),
-        ("201+", "201+ employees"),
+        ("51-100", "51–100 employees"),
+        ("100+", "100+ employees"),
     ]
 
     name = models.CharField(max_length=255)

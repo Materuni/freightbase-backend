@@ -63,6 +63,9 @@ INSTALLED_APPS = list(SHARED_APPS) + [a for a in TENANT_APPS if a not in SHARED_
 TENANT_MODEL = "tenants.Tenant"
 TENANT_DOMAIN_MODEL = "tenants.Domain"
 DATABASE_ROUTERS = ("django_tenants.routers.TenantSyncRouter",)
+# Skip Tenant rows whose Postgres schema was never created (pending/failed
+# signup). Without this, migrate_schemas --tenant dies on the first ghost.
+GET_EXECUTOR_FUNCTION = "apps.tenants.migration_executors.get_executor"
 
 # ── Database (PostgreSQL — required by django-tenants) ─────────────────────
 DATABASES = {
