@@ -34,7 +34,7 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, SearchFilter]
     filterset_class = ClearanceFileFilter
     search_fields = [
-        "file_number", "bl_number", "origin", "destination", "description",
+        "file_ref", "bl_number", "origin", "destination", "description",
         "client__name", "container_or_chasis", "client_invoice_number",
         "file_reference_pad", "file_reference_tansad",
     ]
@@ -242,7 +242,7 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         file = self.get_object()
         preview = (request.query_params.get("action") or "download").lower() == "preview"
         pdf = render_text_pdf("Clearance Status Certificate", clearance_certificate_lines(file))
-        return self._pdf_response(pdf, f"{file.file_number}_clearance.pdf", preview)
+        return self._pdf_response(pdf, f"file-{file.file_number}-{file.file_year}_clearance.pdf", preview)
 
     @action(detail=True, methods=["get"], url_path="financial-report")
     def financial_report(self, request, pk=None):
@@ -254,7 +254,7 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             .order_by("-created_at")
         )
         pdf = render_text_pdf("Clearance Financial Report", financial_report_lines(file, cash))
-        return self._pdf_response(pdf, f"{file.file_number}_financial.pdf", preview)
+        return self._pdf_response(pdf, f"file-{file.file_number}-{file.file_year}_financial.pdf", preview)
 
     @action(detail=False, methods=["post"], url_path="batch-report")
     def batch_report(self, request):

@@ -303,7 +303,7 @@ class TransferService:
         if transfer.from_user_id and transfer.from_user_id != user.id:
             cls._notify(
                 transfer.from_user,
-                f"{transfer.file.file_number} accepted",
+                f"{transfer.file.file_ref} accepted",
                 f"{user.display_name} accepted the transfer.",
                 transfer.file,
             )
@@ -665,7 +665,7 @@ class TransferService:
         sender = from_user.display_name if from_user else "System"
         cls._notify(
             to_user,
-            f"{file.file_number} {verb}",
-            f"{sender} {verb.replace('to you', '').strip()} {file.file_number}.".replace("  ", " "),
+            f"{file.file_ref} {verb}",
+            f"{sender} {verb.replace('to you', '').strip()} {file.file_ref}.".replace("  ", " "),
             file,
         )

@@ -4,7 +4,7 @@ import threading
 import uuid
 
 from django.apps import apps as django_apps
-from django.db import connections
+from django.db import IntegrityError, connections, transaction
 from django_tenants.utils import schema_context
 from rest_framework.test import APIRequestFactory, force_authenticate
 import pytest
@@ -13,7 +13,9 @@ from apps.accounts.models import Membership, User
 from apps.directory.models import Client
 from apps.clearance.models import ClearanceFile, ClearanceFileType
 from apps.clearance.views.clearance_files import ClearanceFileViewSet
+from apps.clearance.models.clearance_file import FILE_SEQUENCE_KEY
 from apps.departments.models import Department, DepartmentAssignment
+from apps.sequences.services import current_year, set_next
 from apps.tenants.models import Tenant
 
 pytestmark = pytest.mark.django_db
@@ -60,10 +62,71 @@ def test_file_number_allocated_sequentially_per_year():
         f1 = make_file_no_number()
         f2 = make_file_no_number()
         f3 = make_file_no_number()
-        assert f1.file_number.endswith("-0001")
-        assert f2.file_number.endswith("-0002")
-        assert f3.file_number.endswith("-0003")
-        assert f1.file_number.startswith("CF-")
+        year = current_year()
+        assert [f1.file_number, f2.file_number, f3.file_number] == [1, 2, 3]
+        assert {f1.file_year, f2.file_year, f3.file_year} == {year}
+        assert f3.file_ref == f"3/{year}"
+        assert str(f3) == f"3/{year}"
+
+
+def test_numbers_pass_9999_and_a_deleted_file_keeps_its_number():
+    """The two ways the old text-sorted "CF-2026-0001" numbering broke: the
+    highest number was found by sorting text (9999 sorts after 10000), and
+    only among files not deleted (so deleting the newest file made the next
+    one ask for a number that was still taken)."""
+    tenant = make_tenant("t_clr_number_rollover")
+    with schema_context(tenant.schema_name):
+        year = current_year()
+        set_next(FILE_SEQUENCE_KEY, year, 9999)
+        a = make_file_no_number()
+        b = make_file_no_number()
+        assert [a.file_number, b.file_number] == [9999, 10000]
+        b.soft_delete()
+        c = make_file_no_number()
+        assert c.file_number == 10001
+        assert c.file_ref == f"10001/{year}"
+
+
+def test_a_company_can_carry_on_from_its_own_numbering():
+    tenant = make_tenant("t_clr_number_start")
+    with schema_context(tenant.schema_name):
+        year = current_year()
+        set_next(FILE_SEQUENCE_KEY, year, 407)
+        assert make_file_no_number().file_ref == f"407/{year}"
+        assert make_file_no_number().file_ref == f"408/{year}"
+
+
+def test_numbering_restarts_each_year_and_an_imported_number_is_kept():
+    tenant = make_tenant("t_clr_number_years")
+    with schema_context(tenant.schema_name):
+        old = make_file_no_number(file_number=212, file_year=2025)
+        assert old.file_ref == "212/2025"
+        assert make_file_no_number().file_number == 1
+        # The first file opened for 2025 after the import carries on from it.
+        assert make_file_no_number(file_year=2025).file_number == 213
+        with pytest.raises(IntegrityError):
+            with transaction.atomic():
+                make_file_no_number(file_number=212, file_year=2025)
+
+
+def test_list_search_finds_a_file_by_its_number():
+    tenant = make_tenant("t_clr_number_search")
+    staff = make_user("clr_number_search_staff", tenant)
+    with schema_context(tenant.schema_name):
+        year = current_year()
+        set_next(FILE_SEQUENCE_KEY, year, 406)
+        wanted = make_file_no_number()
+        make_file_no_number()
+        req = APIRequestFactory().get("/", {"search": f"406/{year}"})
+        req.tenant = tenant
+        force_authenticate(req, user=staff)
+        resp = ClearanceFileViewSet.as_view({"get": "list"})(req)
+        assert resp.status_code == 200, resp.data
+        rows = resp.data["results"] if isinstance(resp.data, dict) else resp.data
+        assert [r["id"] for r in rows] == [str(wanted.id)]
+        assert rows[0]["file_ref"] == f"406/{year}"
+        assert rows[0]["file_number"] == 406
+        assert rows[0]["file_year"] == year
 
 
 def test_file_number_not_regenerated_on_update():
@@ -87,11 +150,13 @@ def test_file_number_not_writable_via_serializer():
         original = f.file_number
         resp = call(
             ClearanceFileViewSet, {"patch": "partial_update"}, staff, tenant, pk=f.id,
-            data={"file_number": "CF-HACKED-0001"},
+            data={"file_number": 9001, "file_year": 1999, "file_ref": "9001/1999"},
         )
         assert resp.status_code == 200, resp.data
         f.refresh_from_db()
         assert f.file_number == original  # ignored, not applied
+        assert f.file_year == current_year()
+        assert f.file_ref == f"{original}/{current_year()}"
 
 
 def test_file_numbering_isolated_across_tenants():
@@ -101,10 +166,10 @@ def test_file_numbering_isolated_across_tenants():
     tenant_b = make_tenant("t_clr_number_iso_b")
     with schema_context(tenant_a.schema_name):
         fa = make_file_no_number()
-        assert fa.file_number.endswith("-0001")
+        assert fa.file_number == 1
     with schema_context(tenant_b.schema_name):
         fb = make_file_no_number()
-        assert fb.file_number.endswith("-0001")
+        assert fb.file_number == 1
 
 
 @pytest.mark.django_db(transaction=True, available_apps=_ALL_APP_NAMES)

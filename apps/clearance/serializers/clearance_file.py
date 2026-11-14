@@ -19,7 +19,7 @@ class ClearanceFileSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ClearanceFile
-        fields = ["id", "file_number", "client", "client_name", "description", "file_type", "file_type_name",
+        fields = ["id", "file_number", "file_year", "file_ref", "client", "client_name", "description", "file_type", "file_type_name",
                   "clearance_sub_type", "clearance_sub_type_name", "bl_number", "origin", "destination",
                   "currency", "priority", "file_status", "opened_date",
                   "file_reference_pad", "file_reference_tansad", "other_reference", "sub_client",
@@ -30,7 +30,7 @@ class ClearanceFileSerializer(serializers.ModelSerializer):
                   "assigned_to_name",
                   "latest_clearance_status",
                   "status", "created_at", "updated_at"]
-        read_only_fields = ["id", "file_number", "file_reference_pad", "file_reference_tansad",
+        read_only_fields = ["id", "file_number", "file_year", "file_ref", "file_reference_pad", "file_reference_tansad",
                              "file_status", "workflow_type", "current_stage", "stage_due_at", "assigned_to",
                              "latest_clearance_status", "status", "created_at", "updated_at"]
 

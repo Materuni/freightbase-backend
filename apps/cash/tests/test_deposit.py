@@ -52,9 +52,7 @@ def make_clearance_file(schema_name_suffix, requested_by=None):
     from apps.clearance.models import ClearanceFile, ClearanceFileType
     client = Client.objects.create(name="Test Client")
     file_type = ClearanceFileType.objects.create(name="Import")
-    return ClearanceFile.objects.create(
-        file_number=f"CF-TEST-{schema_name_suffix}", client=client, file_type=file_type,
-    )
+    return ClearanceFile.objects.create(client=client, file_type=file_type)
 
 
 def make_deposit(shipping_line=None, amount=Decimal("500")):

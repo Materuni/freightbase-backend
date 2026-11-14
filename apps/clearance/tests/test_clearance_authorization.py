@@ -33,7 +33,7 @@ def make_user(username, tenant, *, role="staff", archetype="none", department_ca
 def make_file(**kwargs):
     client = kwargs.pop("client", None) or Client.objects.create(name="Test Client")
     file_type = kwargs.pop("file_type", None) or ClearanceFileType.objects.create(name="Import")
-    defaults = dict(file_number=f"CF-{ClearanceFile.objects.count() + 1}", client=client, file_type=file_type)
+    defaults = dict(client=client, file_type=file_type)
     defaults.update(kwargs)
     return ClearanceFile.objects.create(**defaults)
 

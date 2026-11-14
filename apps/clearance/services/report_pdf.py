@@ -120,7 +120,7 @@ def render_text_pdf(title: str, lines: list[str]) -> bytes:
 def clearance_certificate_lines(file) -> list[str]:
     latest = file.operational_status_events.select_related("status").first()
     return [
-        f"File number: {file.file_number}",
+        f"File number: {file.file_ref}",
         f"Client: {file.client.name if file.client_id else '—'}",
         f"Bill of lading: {file.bl_number or '—'}",
         f"Type: {file.file_type.name if file.file_type_id else '—'}",
@@ -153,7 +153,7 @@ def clearance_certificate_lines(file) -> list[str]:
 
 def financial_report_lines(file, cash_requests) -> list[str]:
     lines = [
-        f"File number: {file.file_number}",
+        f"File number: {file.file_ref}",
         f"Client: {file.client.name if file.client_id else '—'}",
         f"Currency: {file.currency}",
         f"Agreed quote: {file.quotation_agreed}",

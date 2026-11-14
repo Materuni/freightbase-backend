@@ -1,8 +1,13 @@
 from datetime import date, timedelta
 
-from django.db import IntegrityError, models, transaction
+from django.db import models, transaction
+from django.db.models import Max
 from django.utils import timezone
 from apps.core.models import StatusModel
+from apps.sequences import registry as sequence_registry
+from apps.sequences.services import current_year, next_number
+
+FILE_SEQUENCE_KEY = "clearance_file"
 
 
 class ClearanceFile(StatusModel):
@@ -28,7 +33,13 @@ class ClearanceFile(StatusModel):
         ("Delete", "Delete"),
     ]
 
-    file_number = models.CharField(max_length=50, unique=True, editable=False)
+    # Identity: number within the year, shown as "406/2026" (file_ref). The
+    # same shape Thosmamis uses, so a clearing firm's files read the way
+    # their paper files do. file_ref is stored (it never changes once given)
+    # so lists can search and other modules can show it without rebuilding it.
+    file_number = models.PositiveIntegerField(editable=False)
+    file_year = models.PositiveSmallIntegerField(editable=False)
+    file_ref = models.CharField(max_length=20, editable=False, db_index=True)
     client = models.ForeignKey("directory.Client", on_delete=models.CASCADE, related_name="clearance_files")
     description = models.TextField(blank=True)
     # Optional, SET_NULL -- matches Thosmamis's live ClearanceFile.clearance_file_type
@@ -68,39 +79,38 @@ class ClearanceFile(StatusModel):
     stage_due_at = models.DateTimeField(null=True, blank=True)
     assigned_to = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="assigned_clearance_files")
 
+    class Meta(StatusModel.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["file_year", "file_number"], name="clearance_file_number_unique_per_year"),
+        ]
+
     def __str__(self):
-        return self.file_number
+        return self.file_ref
+
+    @staticmethod
+    def format_ref(number, year) -> str:
+        return f"{number}/{year}"
 
     @classmethod
-    def _next_file_number(cls, year: int) -> str:
-        prefix = f"CF-{year}-"
-        last = cls.objects.filter(file_number__startswith=prefix).order_by("-file_number").first()
-        seq = int(last.file_number.rsplit("-", 1)[-1]) + 1 if last else 1
-        return f"{prefix}{seq:04d}"
+    def highest_number_used(cls, year: int) -> int:
+        """Highest file number on any file of that year — deleted and
+        archived files included, since their numbers are never given again."""
+        return cls.all_objects.filter(file_year=year).aggregate(m=Max("file_number"))["m"] or 0
 
     def save(self, *args, **kwargs):
-        """Concurrency-safe per-tenant, per-year sequential numbering.
-        Thosmamis's own `ClearanceFile.save()` already does the same
-        select_for_update-then-allocate technique against its own
-        (file_number, file_year_created) integer pair -- ported the
-        technique, adapted to Freightbase's dashed-string house style
-        (`CF-<year>-<seq>`, matching `CashRequest.request_number`/
-        `InBondFile.reference_number`) rather than Thosmamis's two-field
-        shape, for consistency with the rest of this codebase."""
-        if not self.file_number:
-            year = date.today().year
-            for _ in range(5):
-                try:
-                    with transaction.atomic():
-                        self.__class__.objects.select_for_update().filter(
-                            file_number__startswith=f"CF-{year}-"
-                        )[:1]
-                        self.file_number = self._next_file_number(year)
-                        return super().save(*args, **kwargs)
-                except IntegrityError:
-                    self.file_number = ""
-            raise IntegrityError("Could not allocate a unique clearance file number after retries.")
-        return super().save(*args, **kwargs)
+        """A new file takes the next number of its year from the tenant's
+        counter (apps.sequences), inside the same transaction as the insert:
+        two files opened at the same moment get different numbers, and a
+        failed insert gives its number back. A number passed in explicitly
+        (an import of existing files) is kept as given."""
+        if not self._state.adding:
+            return super().save(*args, **kwargs)
+        self.file_year = self.file_year or current_year()
+        with transaction.atomic():
+            if not self.file_number:
+                self.file_number = next_number(FILE_SEQUENCE_KEY, self.file_year)
+            self.file_ref = self.format_ref(self.file_number, self.file_year)
+            return super().save(*args, **kwargs)
 
     def update_declaration_references(self, *, file_reference_pad=None, file_reference_tansad=None):
         """Set the Declaration-department reference numbers (PAD/TANSAD).
@@ -157,3 +167,10 @@ class ClearanceFile(StatusModel):
         if self.file_status in ("Opened", "Not Assigned", "Sent"):
             self.file_status = "Assigned"
         self.save(update_fields=["assigned_to", "file_status", "updated_at"])
+
+
+sequence_registry.register(
+    FILE_SEQUENCE_KEY, "Clearance files",
+    highest_used=ClearanceFile.highest_number_used,
+    format_number=ClearanceFile.format_ref,
+)
