@@ -1,0 +1,155 @@
+"""What the branch pages read: names on transactions, people and counts on a
+branch, and daily closing balances across branches."""
+import uuid
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from django.utils import timezone
+from django_tenants.utils import schema_context
+from rest_framework.test import APIRequestFactory, force_authenticate
+
+from apps.accounts.models import Membership, User
+from apps.branches.models import Branch, BranchAuthorization, BranchTransaction
+from apps.branches.views import BranchTransactionViewSet, BranchViewSet
+from apps.tenants.models import Tenant
+
+pytestmark = pytest.mark.django_db
+
+D = Decimal
+
+
+def make_tenant(prefix):
+    name = f"{prefix}_{uuid.uuid4().hex[:8]}"
+    return Tenant.objects.create(schema_name=name, name=name)
+
+
+def make_user(tenant, *, role="staff", archetype="none", first="", last=""):
+    name = f"u{uuid.uuid4().hex[:8]}"
+    user = User.objects.create_user(username=name, email=f"{name}@example.com", password="x",
+                                    first_name=first, last_name=last)
+    Membership.objects.create(user=user, tenant=tenant, role=role, archetype=archetype, status="active")
+    return user
+
+
+def get(viewset, action, user, tenant, params=None, **kwargs):
+    req = APIRequestFactory().get("/", params or {})
+    req.tenant = tenant
+    force_authenticate(req, user=user)
+    resp = viewset.as_view({"get": action})(req, **kwargs)
+    assert resp.status_code == 200, resp.data
+    return resp.data
+
+
+def rows(data):
+    return data["results"] if isinstance(data, dict) and "results" in data else data
+
+
+def txn(branch, kind, amount, balance_after, *, days_ago=0, hour=9, currency="TZS", status="Active", **extra):
+    row = BranchTransaction.objects.create(
+        branch=branch, transaction_type=kind, currency=currency, amount=D(amount),
+        balance_after=D(balance_after) if balance_after is not None else None, status=status, **extra,
+    )
+    when = timezone.make_aware(datetime.combine(timezone.localdate() - timedelta(days=days_ago), datetime.min.time())
+                               ) + timedelta(hours=hour)
+    BranchTransaction.objects.filter(pk=row.pk).update(created_at=when)
+    return row
+
+
+def test_a_branch_carries_its_manager_parent_and_counts():
+    tenant = make_tenant("t_brp_branch")
+    owner = make_user(tenant, role="owner")
+    manager = make_user(tenant, first="Asha", last="Mrema")
+    with schema_context(tenant.schema_name):
+        head = Branch.objects.create(name="Dar HQ", branch_code="DAR", is_head_office=True, manager=manager)
+        Branch.objects.create(name="Tunduma", branch_code="TUN", parent_branch=head)
+        closed = Branch.objects.create(name="Old depot", branch_code="OLD", parent_branch=head)
+        closed.archive()
+        BranchAuthorization.objects.create(branch=head, user=manager)
+        BranchAuthorization.objects.create(branch=head, user=owner)
+
+        data = get(BranchViewSet, "retrieve", owner, tenant, pk=str(head.id))
+        assert data["manager_name"] == "Asha Mrema"
+        assert data["sub_branches_count"] == 1          # the archived depot is not counted
+        assert data["authorized_users_count"] == 2
+        assert data["parent_branch_name"] is None
+
+        listed = {b["branch_code"]: b for b in rows(get(BranchViewSet, "list", owner, tenant))}
+        assert listed["TUN"]["parent_branch_name"] == "Dar HQ"
+        assert listed["TUN"]["manager_name"] is None
+        assert listed["TUN"]["sub_branches_count"] == 0
+
+
+def test_a_transaction_carries_branch_and_people_names():
+    tenant = make_tenant("t_brp_txn")
+    owner = make_user(tenant, role="owner")
+    clerk = make_user(tenant, first="Juma", last="Ally")
+    with schema_context(tenant.schema_name):
+        dar = Branch.objects.create(name="Dar HQ", branch_code="DAR")
+        tun = Branch.objects.create(name="Tunduma", branch_code="TUN")
+        txn(dar, "transfer_out", "500", "1500", destination_branch=tun, created_by=clerk, decided_by=owner)
+        row = rows(get(BranchTransactionViewSet, "list", owner, tenant))[0]
+        assert row["branch_name"] == "Dar HQ"
+        assert row["destination_branch_name"] == "Tunduma"
+        assert row["created_by_name"] == "Juma Ally"
+        assert row["decided_by_name"] == owner.email        # no name on file: the email
+
+
+def test_daily_balances_close_each_day_and_carry_idle_currencies_forward():
+    tenant = make_tenant("t_brp_daily")
+    owner = make_user(tenant, role="owner")
+    with schema_context(tenant.schema_name):
+        dar = Branch.objects.create(name="Dar HQ", branch_code="DAR")
+        tun = Branch.objects.create(name="Tunduma", branch_code="TUN")
+        txn(dar, "deposit", "900", "900", days_ago=60, currency="USD")      # before the window
+        txn(dar, "deposit", "1000", "1000", days_ago=3, hour=8)
+        txn(dar, "expense", "300", "700", days_ago=3, hour=15)
+        txn(dar, "deposit", "50", "750", days_ago=3, hour=16, status="Pending", )   # not approved
+        txn(dar, "transfer_out", "200", "500", days_ago=1)
+        txn(tun, "transfer_in", "200", "200", days_ago=1)
+        txn(tun, "external_payment", "75", None, days_ago=1)                # bank: never touched the balance
+
+        data = get(BranchViewSet, "daily_balances", owner, tenant)
+        got = [(r["branch_code"], r["date"]) for r in data["results"]]
+        today = timezone.localdate()
+        assert got == [("TUN", str(today - timedelta(days=1))), ("DAR", str(today - timedelta(days=1))),
+                       ("DAR", str(today - timedelta(days=3)))]
+
+        dar_first = data["results"][2]
+        assert D(dar_first["closing_tzs"]) == D("700")           # the day's last approved balance
+        assert D(dar_first["closing_usd"]) == D("900")           # carried in from before the window
+        assert dar_first["closing_zmw"] is None                  # never moved
+        assert dar_first["money_in"] == {"TZS": "1000.00"} and dar_first["money_out"] == {"TZS": "300.00"}
+
+        dar_last, tun_row = data["results"][1], data["results"][0]
+        assert D(dar_last["closing_tzs"]) == D("500") and dar_last["money_out"] == {"TZS": "200.00"}
+        assert D(tun_row["closing_tzs"]) == D("200") and tun_row["money_in"] == {"TZS": "200.00"}
+        assert {b["branch_code"]: b["days"] for b in data["branches"]} == {"DAR": 2, "TUN": 1}
+
+        only = get(BranchViewSet, "daily_balances", owner, tenant, {"branch": str(tun.id)})
+        assert [r["branch_code"] for r in only["results"]] == ["TUN"]
+        searched = get(BranchViewSet, "daily_balances", owner, tenant, {"search": "dar"})
+        assert {r["branch_code"] for r in searched["results"]} == {"DAR"}
+        narrow = get(BranchViewSet, "daily_balances", owner, tenant,
+                     {"date_from": str(today - timedelta(days=1)), "date_to": str(today)})
+        assert {r["date"] for r in narrow["results"]} == {str(today - timedelta(days=1))}
+        assert D(next(r for r in narrow["results"] if r["branch_code"] == "DAR")["closing_usd"]) == D("900")
+
+
+def test_daily_balances_show_staff_only_their_branches_and_stay_in_the_tenant():
+    tenant_a = make_tenant("t_brp_iso_a")
+    tenant_b = make_tenant("t_brp_iso_b")
+    staff = make_user(tenant_a)
+    owner_b = make_user(tenant_b, role="owner")
+    with schema_context(tenant_a.schema_name):
+        mine = Branch.objects.create(name="Mine", branch_code="MIN")
+        other = Branch.objects.create(name="Other", branch_code="OTH")
+        BranchAuthorization.objects.create(branch=mine, user=staff)
+        txn(mine, "deposit", "10", "10")
+        txn(other, "deposit", "99", "99")
+        data = get(BranchViewSet, "daily_balances", staff, tenant_a)
+        assert [r["branch_code"] for r in data["results"]] == ["MIN"]
+        assert [b["branch_code"] for b in data["branches"]] == ["MIN"]
+    with schema_context(tenant_b.schema_name):
+        data = get(BranchViewSet, "daily_balances", owner_b, tenant_b)
+        assert data["results"] == [] and data["branches"] == []

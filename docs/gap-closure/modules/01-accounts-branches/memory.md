@@ -216,3 +216,13 @@
 - Client 360 ownership: resolved to Module 2 (already built there in its own Phase B, 2026-08-11).
 
 **Next steps:** Module 1 is now feature-complete for its documented scope (Phases A–E all done). Per the master build order, Module 6 (Fuel Management) is next.
+
+## 2026-11-14 — Read-side additions for the branch pages
+
+**Re-verification:** read Thosmamis's `BranchDetails.tsx`, `Transactions.tsx` and `DailyBranchBalances.tsx` against this module's serializers and views.
+
+**Built (read only — no change to how money moves):** `BranchSerializer` adds `manager_name`, `parent_branch_name`, `sub_branches_count`, `authorized_users_count` (annotated on list/detail). `BranchTransactionSerializer` adds branch and people names. New `GET /branches/daily-balances/`: one row per branch and day, closing balance per currency carried forward, money in/out per currency — derived from approved transactions, same source as the single-branch `daily-balance` action, so there is still no separate snapshot table to drift.
+
+**Not ported from Thosmamis:** payment method on branch transactions, balance adjustments, the stored daily snapshot with its Reconciled flag, and the balance check. None exist in this module's model.
+
+Tests: `test_branch_pages.py` (4), including staff scoping and a cross-tenant check.

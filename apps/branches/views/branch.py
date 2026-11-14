@@ -1,12 +1,19 @@
 import csv
+from datetime import timedelta
+from decimal import Decimal
 
+from django.db.models import Count, Q
 from django.http import HttpResponse
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status as http_status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.core.mixins import TenantScopedMixin
+from apps.core.pagination import StandardPageNumberPagination
 from apps.core.permissions import IsTenantMember, IsOwnerOrHOD
 from apps.branches.models import Branch, BranchTransaction
 from apps.branches.permissions import can_request_branch_transaction, can_view_all_branch_balances
@@ -27,7 +34,10 @@ class BranchViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, IsTenantMember]
 
     def get_queryset(self):
-        return Branch.objects.select_related("manager", "parent_branch")
+        return Branch.objects.select_related("manager", "parent_branch").annotate(
+            sub_branches_total=Count("sub_branches", filter=Q(sub_branches__status="active"), distinct=True),
+            authorized_users_total=Count("authorized_users", distinct=True),
+        )
 
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
@@ -98,6 +108,101 @@ class BranchViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             "currency": currency,
             "current_balance": str(branch.get_balance_by_currency(currency)),
             "daily_closing_balances": [{"date": d, "closing_balance": v} for d, v in sorted(by_day.items())],
+        })
+
+    #: What a transaction does to its branch's balance.
+    MONEY_IN = ("deposit", "transfer_in", "reversal")
+    MONEY_OUT = ("transfer_out", "expense")
+
+    @extend_schema(
+        summary="Daily closing balances, every branch the user may see",
+        description=(
+            "One row per branch and day that had approved transactions, newest first: the closing balance "
+            "in each currency at the end of that day (carried forward from the last day it moved), and the "
+            "money in and out that day per currency. Derived from approved transactions, like the "
+            "single-branch daily-balance action."
+        ),
+        parameters=[
+            OpenApiParameter("branch", str), OpenApiParameter("search", str, description="Branch name or code."),
+            OpenApiParameter("date_from", str, description="Defaults to 30 days ago."),
+            OpenApiParameter("date_to", str, description="Defaults to today."),
+            OpenApiParameter("page", int), OpenApiParameter("page_size", int),
+        ],
+        responses={200: dict},
+    )
+    @action(detail=False, methods=["get"], url_path="daily-balances")
+    def daily_balances(self, request):
+        if can_view_all_branch_balances(request):
+            branches = Branch.objects.all()
+        else:
+            branches = request.user.get_accessible_branches()
+        search = (request.GET.get("search") or "").strip()
+        if search:
+            branches = branches.filter(Q(name__icontains=search) | Q(branch_code__icontains=search))
+        branches = list(branches.order_by("name"))
+        today = timezone.localdate()
+        date_to = parse_date(request.GET.get("date_to") or "") or today
+        date_from = parse_date(request.GET.get("date_from") or "") or (date_to - timedelta(days=30))
+
+        zero = Decimal("0.00")
+        rows = []
+        # Every approved transaction up to date_to, oldest first: balances
+        # before date_from are only carried forward, never listed.
+        transactions = (
+            BranchTransaction.objects.filter(
+                branch__in=branches, status="Active", balance_after__isnull=False,
+                created_at__date__lte=date_to,
+            )
+            .order_by("created_at")
+            .values_list("branch_id", "currency", "transaction_type", "amount", "balance_after", "created_at")
+        )
+        closing = {}      # (branch, currency) -> last balance seen
+        days = {}         # (branch, day) -> row being built
+        for branch_id, currency, kind, amount, balance_after, created_at in transactions:
+            closing[(branch_id, currency)] = balance_after
+            day = timezone.localtime(created_at).date()
+            if day < date_from:
+                continue
+            row = days.get((branch_id, day))
+            if row is None:
+                row = days[(branch_id, day)] = {"branch_id": branch_id, "date": day, "in": {}, "out": {}}
+            if kind in self.MONEY_IN:
+                row["in"][currency] = row["in"].get(currency, zero) + amount
+            elif kind in self.MONEY_OUT:
+                row["out"][currency] = row["out"].get(currency, zero) + amount
+            # Snapshot of all three currencies as they stand after this
+            # transaction; the day's last transaction leaves the closing one.
+            row["closing"] = {c: closing.get((branch_id, c)) for c in ("TZS", "USD", "ZMW")}
+
+        names = {b.id: b for b in branches}
+        wanted = request.GET.get("branch")
+        for (branch_id, day), row in days.items():
+            if wanted and str(branch_id) != wanted:
+                continue
+            branch = names[branch_id]
+            rows.append({
+                "branch": str(branch_id), "branch_name": branch.name, "branch_code": branch.branch_code,
+                "date": day.isoformat(),
+                **{f"closing_{c.lower()}": (str(v) if v is not None else None) for c, v in row["closing"].items()},
+                "money_in": {c: str(v) for c, v in row["in"].items()},
+                "money_out": {c: str(v) for c, v in row["out"].items()},
+            })
+        rows.sort(key=lambda r: (r["date"], r["branch_name"]), reverse=True)
+
+        counts = {}
+        for (branch_id, _day) in days:
+            counts[str(branch_id)] = counts.get(str(branch_id), 0) + 1
+        paginator = StandardPageNumberPagination()
+        page = paginator.paginate_queryset(rows, request, view=self)
+        return Response({
+            "date_from": date_from.isoformat(), "date_to": date_to.isoformat(),
+            "branches": [
+                {"id": str(b.id), "name": b.name, "branch_code": b.branch_code, "days": counts.get(str(b.id), 0)}
+                for b in branches
+            ],
+            "count": paginator.page.paginator.count,
+            "next": paginator.get_next_link(), "previous": paginator.get_previous_link(),
+            "results": page,
         })
 
     @action(detail=False, methods=["get"], url_path="balances-summary")

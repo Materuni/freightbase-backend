@@ -167,3 +167,17 @@ one invoice; what is not split stays as the client's credit.
 Writes are Finance only and answer 400 with a `detail` sentence to show as is.
 A split is a normal payment on its invoice (`receipt`, `receipt_number` on
 `/payments/`); it cannot be edited or deleted there — cancel the receipt.
+
+## Branch pages
+
+- A branch carries `manager_name`, `parent_branch_name`, `sub_branches_count`
+  (active only) and `authorized_users_count`.
+- A branch transaction carries `branch_name`, `destination_branch_name`,
+  `created_by_name` and `decided_by_name` beside the ids.
+- `GET /api/v1/branches/daily-balances/` — `?branch=`, `?search=`, `?date_from=`
+  (default 30 days ago), `?date_to=`, `?page=`, `?page_size=`. One row per branch
+  and day with approved transactions, newest first: `branch`, `branch_name`,
+  `branch_code`, `date`, `closing_tzs`, `closing_usd`, `closing_zmw` (null if
+  that currency has never moved), `money_in` and `money_out` (`{currency:
+  amount}`). `branches` lists the branches in scope with how many `days` each
+  has, for tabs. Staff see only branches they are authorized on.
