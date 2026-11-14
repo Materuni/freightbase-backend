@@ -118,3 +118,13 @@ Module 5 (Finance/Payroll) is now feature-complete for Phases A–C. Module 4 Ph
 **Not built:** Thosmamis's client receipts, unused credit, split payments and closing rule.
 
 Tests: `test_invoice_billing_list.py` (5), including a cross-tenant check. `README.md` tracker row unchanged.
+
+## 2026-11-14 — Clearance Billing and Transport Billing pages (lists + make draft)
+
+**Re-verification:** read Thosmamis's `apps/clearance/services/billing_list.py`, `apps/transportation/services/billing_list.py` and `apps/finance/services/billing_common.py` in full.
+
+**Built:** `apps/finance/services/billing.py` and `views/billing.py` — one implementation for both pages. Tabs `to_invoice`, `draft`, `owed`, `overdue`, `paid`, `invoices`; counts, per-currency summary and ageing; make-draft.
+
+**Deliberate differences from Thosmamis:** one set of tabs for both pages (Thosmamis treats a trip's draft as already issued because its trips create their invoice at creation; Shehena's do not, so the send step applies to both). No `no_financials` tab (it needs the dashboard stage annotation Shehena lacks). The first draft for a file lists quotation / agency fee / debt note as recorded; Thosmamis's per-component VAT handling is not ported.
+
+Tests: `test_billing_pages.py` (6).

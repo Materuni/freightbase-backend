@@ -112,3 +112,30 @@ number and the client beneath, like the clearance and trips lists.
 
 Bond invoices carry `client_name`. `POST /bond-invoices/<id>/add-payment/`
 takes `amount_paid`, `payment_date`, `payment_method`, `notes`.
+
+## Clearance Billing and Transport Billing
+
+`GET /api/v1/clearance-billing/` and `GET /api/v1/transport-billing/` — the
+same shape for both.
+
+- `?tab=` `to_invoice` (default) | `draft` | `owed` | `overdue` | `paid` | `invoices`
+- `?year=` the file's / trip's own year (default this year; `all`), `?client=`,
+  `?currency=`, `?search=` (number, client, invoice number), `?from=` / `?to=`
+  (invoice date), `?page=`, `?page_size=`.
+
+Response: `tab`, `counts` (rows per tab, for the tab badges), `summary` (one row
+per currency: `to_invoice`, `owed`, `overdue`, `ageing` with `no_due_date`,
+`current`, `d1_30`, `d31_60`, `d60_plus`), `count`, `next`, `previous`,
+`results`.
+
+- `to_invoice` rows: `kind` `file`|`trip`, `id`, `ref`, `client`, `client_name`,
+  `currency`, `agreed`, `invoiced`, `not_invoiced`.
+- every other tab: `kind` `invoice`, `id`, `invoice_number`, `source_id`, `ref`,
+  `client`, `client_name`, `currency`, `invoice_date`, `due_date`,
+  `total_amount`, `paid_amount`, `outstanding_amount`, `state`
+  (`draft`|`unpaid`|`part_paid`|`overdue`|`paid`), `days_overdue`.
+
+`POST /api/v1/clearance-billing/make-draft/` `{clearance_file}` and
+`POST /api/v1/transport-billing/make-draft/` `{trip}` create a draft invoice
+for what is not yet invoiced (Finance, Owner, Admin or HOD; 400 with `detail`
+when nothing is left). Send it with the existing `POST /invoices/<id>/send/`.

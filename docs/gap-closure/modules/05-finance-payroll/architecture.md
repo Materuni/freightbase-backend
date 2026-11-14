@@ -165,3 +165,10 @@ One compensation row per employee in the tenant schema. `employee` is a OneToOne
 - **Final destination:** compensation source of truth for the tenant
 - **Tenant isolation check:** tenant schema + OneToOne; cross-tenant test
 
+### Billing pages: list and make draft (2026-11-14)
+- **Source:** `GET /api/v1/clearance-billing/`, `GET /api/v1/transport-billing/` (any tenant member); `POST .../make-draft/` from a "To invoice" row (Finance, Owner, Admin or HOD).
+- **Used by / read by:** `apps.finance.services.billing` reads `ClearanceFile` (`quotation_agreed + agency_fee + debt_note`) or `Trip` (`quotation_amount` + active `TripAdditionalCharge`s in the trip currency — the trip finance tab's own "total billable"), and the live (not deleted, not cancelled) `Invoice`s on them in the same currency. An invoice's state is derived from `total_amount`, `paid_amount` and `due_date`.
+- **Altered by / written to:** the list writes nothing. Make draft: 1. locks the file / trip row; 2. creates one `Invoice` (`draft`, numbered by `apps.sequences`); 3. creates its `InvoiceLineItem`s, whose save recomputes the invoice totals. All in one transaction.
+- **Final destination:** the draft appears on the Draft tab and on `/invoices`; sending and paying use the existing invoice endpoints.
+- **Tenant isolation check:** every queryset is `ClearanceFile.internal` / `Trip.internal` / `Invoice.internal` inside the tenant schema; `test_unknown_tab_is_refused_and_tenants_see_only_their_own` covers list and make-draft across tenants.
+
