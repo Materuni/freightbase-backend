@@ -93,3 +93,22 @@ company carrying on from its own numbering (Owner/Admin/HOD; refused with 400
 on `next_number` if that number is already in use). Keys: `clearance_file`,
 `trip`, `cash_request`, `invoice`, `fuel_order`, `bond_file`, `bond_invoice`,
 `letter`.
+
+## Invoices as a billing list
+
+Each invoice says what it bills: `clearance_file_ref` (`"406/2026"`) or
+`trip_reference` (`"001/2026"`), with `client_name` — lead the row with that
+number and the client beneath, like the clearance and trips lists.
+
+- `?search=` finds by invoice number, client name, file number or trip number.
+- `?outstanding=true` — sent and not fully paid. `?overdue=true` — those past
+  their due date. `is_overdue` is on each row. Also `?currency=`,
+  `?clearance_file=`, `?invoice_date_after=`, `?invoice_date_before=`.
+- `GET /api/v1/invoices/receivables/` → `by_currency`: one row per currency
+  (`currency`, `outstanding`, `invoices`, `overdue`, `overdue_invoices`),
+  counting the same invoices as the two filters. Amounts in different
+  currencies are never added; the older `total_outstanding` / `aging` keys do
+  add them and are kept only for the dashboard.
+
+Bond invoices carry `client_name`. `POST /bond-invoices/<id>/add-payment/`
+takes `amount_paid`, `payment_date`, `payment_method`, `notes`.

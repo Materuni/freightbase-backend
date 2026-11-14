@@ -1,6 +1,6 @@
 from datetime import date
 from decimal import Decimal
-from django.db.models import Sum, Count, Q
+from django.db.models import Count, F, Sum
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsFinance, IsOwnerOrHOD, IsTenantMember
+from apps.finance.filters import InvoiceFilter, outstanding_invoices, overdue_invoices
 from apps.finance.models import Invoice
 from apps.finance.serializers import InvoiceSerializer
 
@@ -18,11 +19,12 @@ class InvoiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = InvoiceSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
     filter_backends = [DjangoFilterBackend, SearchFilter]
-    filterset_fields = ["invoice_status", "invoice_type", "client", "trip"]
-    search_fields = ["invoice_number"]
+    filterset_class = InvoiceFilter
+    # Found by its own number, the client, or the file / trip it bills.
+    search_fields = ["invoice_number", "client__name", "clearance_file__file_ref", "trip__reference"]
 
     def get_queryset(self):
-        return Invoice.internal.all()
+        return Invoice.internal.select_related("client", "clearance_file", "trip")
 
     def get_permissions(self):
         if self.action in ("send", "cancel"):
@@ -66,6 +68,23 @@ class InvoiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(InvoiceSerializer(invoice).data)
 
+    @staticmethod
+    def _owed_by_currency():
+        """What clients owe, one row per currency (amounts in different
+        currencies are never added together), with how much of it is late.
+        Same invoices as the list's ?outstanding=true and ?overdue=true."""
+        owed = F("total_amount") - F("paid_amount")
+        rows = {
+            r["currency"]: {"currency": r["currency"], "outstanding": str(r["amount"] or 0), "invoices": r["n"],
+                            "overdue": "0", "overdue_invoices": 0}
+            for r in outstanding_invoices(Invoice.internal.all()).values("currency")
+            .annotate(amount=Sum(owed), n=Count("id")).order_by("currency")
+        }
+        for r in (overdue_invoices(Invoice.internal.all()).values("currency")
+                  .annotate(amount=Sum(owed), n=Count("id"))):
+            rows[r["currency"]].update(overdue=str(r["amount"] or 0), overdue_invoices=r["n"])
+        return list(rows.values())
+
     @action(detail=False, methods=["get"], url_path="receivables")
     def receivables(self, request):
         """Accounts-receivable summary: outstanding by aging bucket + top debtors."""
@@ -88,6 +107,7 @@ class InvoiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
                 buckets["d60_plus"] += out
         total = sum(buckets.values())
         return Response({
+            "by_currency": self._owed_by_currency(),
             "total_outstanding": float(total),
             "aging": [
                 {"label": "Current", "value": float(buckets["current"])},

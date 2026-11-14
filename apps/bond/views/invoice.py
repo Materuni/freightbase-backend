@@ -23,7 +23,7 @@ class BondInvoiceViewSet(TenantScopedMixin, viewsets.ReadOnlyModelViewSet):
     filterset_fields = ["inbond_file", "payment_status"]
 
     def get_queryset(self):
-        return BondInvoice.internal.select_related("inbond_file").prefetch_related("payments")
+        return BondInvoice.internal.select_related("inbond_file__client").prefetch_related("payments")
 
     @action(detail=True, methods=["post"], url_path="add-payment")
     def add_payment(self, request, pk=None):

@@ -106,3 +106,15 @@ Built `Salary.estimate_deductions_for()` as a real implementation (reusing `calc
 Module 5 (Finance/Payroll) is now feature-complete for Phases A–C. Module 4 Phase D (trip financials/contracts) is next, per the user's original reason for prioritizing this module. None of Module 5's own open questions remain.
 
 ---
+
+## 2026-11-14 — Invoices list as a billing page
+
+**Re-verification:** re-read Thosmamis's Billing pages (rows lead with the trip / file number and the client beneath; Outstanding and Overdue tabs; "clients owe" per currency) and this module's `InvoiceViewSet`.
+
+**Built (list only — no new money path):** `InvoiceSerializer` exposes `clearance_file_ref`, `trip_reference` and `is_overdue`; search covers invoice number, client, file number and trip number; `InvoiceFilter` adds `outstanding`, `overdue`, `currency`, `clearance_file` and an invoice-date range; `receivables` adds `by_currency`. `outstanding_invoices()` / `overdue_invoices()` in `apps/finance/filters.py` are the one definition behind both the tabs and the totals.
+
+**Found, not changed:** `receivables`' older `total_outstanding` / `aging` add TZS, USD and ZMW amounts into one figure. Left as is because the dashboard reads it; `by_currency` is the correct figure. The stored `overdue` invoice status is never set by any code path — overdue is derived from the due date.
+
+**Not built:** Thosmamis's client receipts, unused credit, split payments and closing rule.
+
+Tests: `test_invoice_billing_list.py` (5), including a cross-tenant check. `README.md` tracker row unchanged.
