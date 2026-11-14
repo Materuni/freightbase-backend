@@ -1,10 +1,10 @@
-from datetime import date
 from decimal import Decimal
 
-from django.db import IntegrityError, models, transaction
+from django.db import models, transaction
 from django.db.models import Sum
 
 from apps.core.models import StatusModel, StatusChoices
+from apps.sequences.prefixed import register_prefixed, save_with_number
 
 
 class BondInvoice(StatusModel):
@@ -43,27 +43,12 @@ class BondInvoice(StatusModel):
     def __str__(self):
         return f"{self.invoice_number} ({self.cycle_start}–{self.cycle_end})"
 
-    @classmethod
-    def _next_invoice_number(cls, year: int) -> str:
-        prefix = f"BINV-{year}-"
-        last = cls.objects.filter(invoice_number__startswith=prefix).order_by("-invoice_number").first()
-        seq = int(last.invoice_number.rsplit("-", 1)[-1]) + 1 if last else 1
-        return f"{prefix}{seq:04d}"
-
     def save(self, *args, **kwargs):
         if not self.invoice_number:
-            year = date.today().year
-            for _ in range(5):
-                try:
-                    with transaction.atomic():
-                        self.__class__.objects.select_for_update().filter(
-                            invoice_number__startswith=f"BINV-{year}-"
-                        )[:1]
-                        self.invoice_number = self._next_invoice_number(year)
-                        return super().save(*args, **kwargs)
-                except IntegrityError:
-                    self.invoice_number = ""
-            raise IntegrityError("Could not allocate a unique bond invoice number after retries.")
+            return save_with_number(
+                self, "invoice_number", key="bond_invoice", code="BINV",
+                save=lambda: super(BondInvoice, self).save(*args, **kwargs),
+            )
         return super().save(*args, **kwargs)
 
     def record_payment(self, *, amount_paid, processed_by, payment_date=None, payment_method="", chassis_units=None, notes=""):
@@ -125,3 +110,6 @@ class BondPaymentHistory(StatusModel):
 
     def __str__(self):
         return f"Payment for {self.invoice.invoice_number}: {self.amount_paid}"
+
+
+register_prefixed(BondInvoice, "invoice_number", key="bond_invoice", code="BINV", label="Bond invoices")

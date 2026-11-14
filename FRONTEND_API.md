@@ -72,3 +72,24 @@ Authorization: Bearer <access>
 
 Onboarding endpoints use the onboarding JWT from register, not the tenant
 access token.
+
+## Document numbers
+
+Clearance files and trips are numbered within the year and shown as
+number/year, with the client on the line beneath (not inside the number):
+
+- Clearance file: `file_ref` `"406/2026"` (`file_number` 406, `file_year` 2026).
+- Trip: `reference` `"001/2026"` (`trip_number` 1, `trip_year` 2026).
+
+Show `file_ref` / `reference`; never build the string on the client. Both lists
+find a row by it (`?search=406/2026`) and filter by year (`?file_year=`,
+`?trip_year=`). Cash requests, invoices, fuel orders, bond files, bond invoices
+and letters keep their `CR-2026-0001` style.
+
+`GET /api/v1/number-sequences/?year=` lists the next number per document type
+(`key`, `label`, `year`, `next_number`, `next_formatted`).
+`PATCH /api/v1/number-sequences/<key>/` `{next_number, year?}` sets it, for a
+company carrying on from its own numbering (Owner/Admin/HOD; refused with 400
+on `next_number` if that number is already in use). Keys: `clearance_file`,
+`trip`, `cash_request`, `invoice`, `fuel_order`, `bond_file`, `bond_invoice`,
+`letter`.

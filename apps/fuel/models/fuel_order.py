@@ -1,10 +1,10 @@
-from datetime import date
 from decimal import Decimal
 
-from django.db import IntegrityError, models, transaction
+from django.db import models, transaction
 from django.utils import timezone
 
 from apps.core.models import StatusModel
+from apps.sequences.prefixed import register_prefixed, save_with_number
 
 
 class FuelOrder(StatusModel):
@@ -77,16 +77,9 @@ class FuelOrder(StatusModel):
     def __str__(self):
         return f"{self.order_number} - {self.provider.name} ({self.liters_requested}L)"
 
-    @classmethod
-    def _next_order_number(cls, year: int) -> str:
-        prefix = f"FO-{year}-"
-        last = cls.objects.filter(order_number__startswith=prefix).order_by("-order_number").first()
-        seq = int(last.order_number.rsplit("-", 1)[-1]) + 1 if last else 1
-        return f"{prefix}{seq:04d}"
-
     def save(self, *args, **kwargs):
-        """Concurrency-safe sequential numbering (see rules.md -- Thosmamis's
-        own generate_order_number() has no locking). Also recomputes
+        """Sequential numbering from the tenant's counter (apps.sequences)
+        -- Thosmamis's own generate_order_number() has no locking. Also recomputes
         total_cost from whichever of liters_issued/liters_requested is
         most current, times unit_price."""
         liters_for_cost = self.liters_issued if self.liters_issued is not None else self.liters_requested
@@ -99,18 +92,10 @@ class FuelOrder(StatusModel):
             self.required_approval_levels = config.required_levels_for(self.total_cost)
 
         if not self.order_number:
-            year = date.today().year
-            for _ in range(5):
-                try:
-                    with transaction.atomic():
-                        self.__class__.objects.select_for_update().filter(
-                            order_number__startswith=f"FO-{year}-"
-                        )[:1]
-                        self.order_number = self._next_order_number(year)
-                        return super().save(*args, **kwargs)
-                except IntegrityError:
-                    self.order_number = ""
-            raise IntegrityError("Could not allocate a unique fuel order number after retries.")
+            return save_with_number(
+                self, "order_number", key="fuel_order", code="FO",
+                save=lambda: super(FuelOrder, self).save(*args, **kwargs),
+            )
         return super().save(*args, **kwargs)
 
     def next_required_level(self):
@@ -253,3 +238,6 @@ class FuelOrder(StatusModel):
             self.notes = f"{self.notes}\nCancelled: {reason}" if self.notes else f"Cancelled: {reason}"
         self.save(update_fields=["order_status", "notes", "updated_at"])
         return self
+
+
+register_prefixed(FuelOrder, "order_number", key="fuel_order", code="FO", label="Fuel orders")

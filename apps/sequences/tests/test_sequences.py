@@ -188,3 +188,49 @@ def test_a_member_of_another_tenant_is_refused():
     with schema_context(tenant_a.schema_name):
         resp = _call(NumberSequenceListView, "get", outsider, tenant_a)
     assert resp.status_code == 403
+
+
+# -- "CR-2026-0001"-style numbers -----------------------------------------
+
+def test_prefixed_numbers_pass_9999_and_count_deleted_rows():
+    """Cash requests stand in for the six models numbered this way. Sorting
+    the text put CR-…-9999 after CR-…-10000, and only rows not deleted were
+    looked at; the counter has neither problem."""
+    from decimal import Decimal
+
+    from apps.cash.models import CashRequest
+    from apps.sequences.prefixed import format_prefixed
+
+    tenant = make_tenant("t_seq_prefixed")
+    user = make_user(f"p_{uuid.uuid4().hex[:6]}", tenant)
+    year = services.current_year()
+    with schema_context(tenant.schema_name):
+        def make():
+            return CashRequest.objects.create(
+                requested_by=user, amount_requested=Decimal("100"), description="Test",
+            )
+
+        first = make()
+        assert first.request_number == f"CR-{year}-0001"
+        services.set_next("cash_request", year, 9999)
+        a, b = make(), make()
+        assert [a.request_number, b.request_number] == [f"CR-{year}-9999", f"CR-{year}-10000"]
+        b.soft_delete()
+        assert make().request_number == format_prefixed("CR", 10001, year)
+
+
+def test_prefixed_counter_starts_from_rows_made_before_it_existed():
+    from decimal import Decimal
+
+    from apps.cash.models import CashRequest
+
+    tenant = make_tenant("t_seq_prefixed_seed")
+    user = make_user(f"q_{uuid.uuid4().hex[:6]}", tenant)
+    year = services.current_year()
+    with schema_context(tenant.schema_name):
+        CashRequest.objects.create(
+            requested_by=user, amount_requested=Decimal("100"), description="Old", request_number=f"CR-{year}-0412",
+        )
+        assert NumberSequence.objects.filter(key="cash_request").count() == 0
+        new = CashRequest.objects.create(requested_by=user, amount_requested=Decimal("100"), description="New")
+        assert new.request_number == f"CR-{year}-0413"

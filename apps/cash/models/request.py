@@ -1,10 +1,10 @@
-from datetime import date
 from decimal import Decimal
 
 from django.contrib.contenttypes.models import ContentType
-from django.db import IntegrityError, models, transaction
+from django.db import models, transaction
 from django.utils import timezone
 from apps.core.models import StatusModel
+from apps.sequences.prefixed import register_prefixed, save_with_number
 
 
 class CashRequest(StatusModel):
@@ -389,29 +389,17 @@ class CashRequest(StatusModel):
         self.suspend(changed_by=withdrawn_by, extra_fields=["approval_notes"])
         return self
 
-    @classmethod
-    def _next_request_number(cls, year: int) -> str:
-        prefix = f"CR-{year}-"
-        last = cls.objects.filter(request_number__startswith=prefix).order_by("-request_number").first()
-        seq = int(last.request_number.rsplit("-", 1)[-1]) + 1 if last else 1
-        return f"{prefix}{seq:04d}"
-
     def save(self, *args, **kwargs):
         if self._state.adding:
             from .system_config import CashSystemConfiguration
             config = CashSystemConfiguration.get_or_create_default()
             self.required_approval_levels = config.required_levels_for(self.amount_requested)
         if not self.request_number:
-            year = date.today().year
-            for _ in range(5):
-                try:
-                    with transaction.atomic():
-                        self.__class__.objects.select_for_update().filter(
-                            request_number__startswith=f"CR-{year}-"
-                        )[:1]
-                        self.request_number = self._next_request_number(year)
-                        return super().save(*args, **kwargs)
-                except IntegrityError:
-                    self.request_number = ""
-            raise IntegrityError("Could not allocate a unique cash request number after retries.")
+            return save_with_number(
+                self, "request_number", key="cash_request", code="CR",
+                save=lambda: super(CashRequest, self).save(*args, **kwargs),
+            )
         return super().save(*args, **kwargs)
+
+
+register_prefixed(CashRequest, "request_number", key="cash_request", code="CR", label="Cash requests")
