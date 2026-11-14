@@ -95,3 +95,13 @@ Re-verified cleanly against `thosmamis_backend` (no wrong-repo incident this pha
 Also caught (not a bug, a missing required field in the *test*, not the model): Freightbase's `CashRequest.requested_by` is NOT NULL — the first draft of the `TransportationExpense` tests omitted it and got a confusingly-generic "could not allocate a unique cash request number after retries" error from `CashRequest.save()`'s retry-loop swallowing the real `IntegrityError`. Worth remembering: that retry loop's error message is misleading for *any* underlying `IntegrityError`, not just numbering collisions — check the real exception before trusting the message if this pattern fails again elsewhere.
 
 Module 4 (Fleet/Transportation) is now 🟢 feature-complete for its documented scope — Phases A–D all done. 301/301 tests passing across the whole repo (19 net new at the full-suite level on top of Module 5's 282 baseline; the transportation+finance-only run showed 114 passing there, since it includes Module 5's pre-existing finance tests alongside this phase's new ones).
+
+## 2026-11-14 — Trip references move to number/year (001/2026)
+
+**Re-verification:** re-read Thosmamis's live `TransportationTrip` (`trip_reference` `TR2026001` plus a `trip_name` of `001/2026/Client`, which is what its list shows) and this module's `Trip.save()`.
+
+**What was wrong:** the `select_for_update().filter(...)[:1]` "lock" was never evaluated. The next reference came from sorting the text, and `TR2026999` sorts after `TR20261000`, so the 1,000th trip of a year would have failed after five retries — per tenant, every year. Only trips not soft-deleted were looked at, so deleting the newest trip blocked the next create the same way. (Thosmamis's `generate_trip_reference` has the same text-sort.)
+
+**Built:** `trip_number` + `trip_year` (unique together) with `reference` stored as `001/2026`, allocated by `apps.sequences`. Migration `0009_trip_number_per_year` keeps existing numbers (`TR2026001` → `001/2026`); any other shape takes the next free number of its departure/created year. Reversible. The client name is not part of the reference — the list shows it beneath.
+
+Tests: `test_trip_numbering.py` (8) — order, departure year, past 999, deleted trip keeps its number, read-only via API, imported number kept, duplicate refused, search, tenant isolation, concurrency. `README.md` tracker row unchanged (status is the same; that file had uncommitted local edits).

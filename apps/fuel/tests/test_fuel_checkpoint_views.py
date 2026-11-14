@@ -35,7 +35,7 @@ def make_user(username, tenant, *, role="staff"):
 
 def make_scenario(prefix, *, n_assignments=1):
     client = Client.objects.create(name="Client Co")
-    trip = Trip.objects.create(reference=f"TRP-{prefix}", client=client, origin="A", destination="B")
+    trip = Trip.objects.create(client=client, origin="A", destination="B")
     assignments = []
     for i in range(n_assignments):
         vehicle = Vehicle.objects.create(name="Truck", plate_number=f"{prefix}{i:02d}", vehicle_type="truck")

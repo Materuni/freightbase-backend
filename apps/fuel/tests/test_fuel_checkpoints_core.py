@@ -40,7 +40,7 @@ def make_scenario(prefix):
     vehicle = Vehicle.objects.create(name="Truck", plate_number=f"{prefix}001", vehicle_type="truck")
     driver = Driver.objects.create(full_name="Driver One")
     client = Client.objects.create(name="Client Co")
-    trip = Trip.objects.create(reference=f"TRP-{prefix}", client=client, origin="A", destination="B")
+    trip = Trip.objects.create(client=client, origin="A", destination="B")
     assignment = TruckAssignment.objects.create(trip=trip, vehicle=vehicle, driver=driver)
     return vehicle, trip, assignment
 

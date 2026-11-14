@@ -261,7 +261,7 @@ def test_lookup_by_trip():
     with schema_context(tenant.schema_name):
         requester = make_user("fo_req14", tenant)
         client = Client.objects.create(name="Test Client")
-        trip = Trip.objects.create(reference="TRP-FO-1", client=client, origin="Dar", destination="Lusaka")
+        trip = Trip.objects.create(client=client, origin="Dar", destination="Lusaka")
         make_order(requested_by=requester, trip=trip)
         make_order(requested_by=requester)
 

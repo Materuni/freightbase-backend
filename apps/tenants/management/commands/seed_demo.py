@@ -107,7 +107,7 @@ class Command(BaseCommand):
         for i in range(46):
             dep = dt(random.randint(0, 175))
             trips.append(Trip.objects.create(
-                reference=f"TRP-{2026}{i+1:03d}", client=random.choice(clients),
+                client=random.choice(clients),
                 vehicle=random.choice(vehicles), driver=random.choice(drivers),
                 origin=random.choice(["Dar Port", "Dar es Salaam", "Arusha"]),
                 destination=random.choice(["Lusaka", "Lubumbashi", "Kigali", "Mwanza", "Mbeya"]),

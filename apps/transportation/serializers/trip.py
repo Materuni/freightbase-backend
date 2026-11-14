@@ -18,13 +18,13 @@ class TripSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Trip
-        fields = ["id", "reference", "client", "client_name", "vehicle", "vehicle_name", "driver", "driver_name",
+        fields = ["id", "reference", "trip_number", "trip_year", "client", "client_name", "vehicle", "vehicle_name", "driver", "driver_name",
                   "truck_count", "origin", "destination", "direction", "departure_date", "expected_return_date",
                   "actual_return_date", "trip_status", "quotation_amount", "currency", "quotation_mode",
                   "total_quotation", "advance_payment_percentage", "fx_rates", "fx_rates_updated_at",
                   "fx_rates_updated_by", "fx_rates_updated_by_name", "description",
                   "cancellation_reason", "special_instructions", "status", "created_at", "updated_at"]
-        read_only_fields = ["id", "reference", "trip_status", "cancellation_reason", "status",
+        read_only_fields = ["id", "reference", "trip_number", "trip_year", "trip_status", "cancellation_reason", "status",
                             "fx_rates_updated_at", "fx_rates_updated_by", "created_at", "updated_at"]
 
     def get_truck_count(self, obj):
