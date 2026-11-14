@@ -8,11 +8,12 @@ from .loan import Loan
 from .loan_payment import LoanPayment
 from .payment import Payment
 from .payroll_profile import PayrollProfile
+from .receipt import ClientReceipt
 from .salary import Salary
 from .salary_bulk_payment import SalaryBulkPaymentBatch
 
 __all__ = [
-    "AdvanceSalaryRequest", "DeductionPayment", "Fine",
+    "AdvanceSalaryRequest", "ClientReceipt", "DeductionPayment", "Fine",
     "Invoice", "InvoiceLineItem", "LeaveRequest", "Loan", "LoanPayment", "Payment",
     "PayrollProfile", "Salary", "SalaryBulkPaymentBatch",
 ]

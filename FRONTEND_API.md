@@ -139,3 +139,31 @@ per currency: `to_invoice`, `owed`, `overdue`, `ageing` with `no_due_date`,
 `POST /api/v1/transport-billing/make-draft/` `{trip}` create a draft invoice
 for what is not yet invoiced (Finance, Owner, Admin or HOD; 400 with `detail`
 when nothing is left). Send it with the existing `POST /invoices/<id>/send/`.
+
+## Client receipts (money received, split across invoices)
+
+One receipt is one payment from one client in one currency. Each split pays
+one invoice; what is not split stays as the client's credit.
+
+- `GET /api/v1/client-receipts/` — `?source=clearance|transport` (money on that
+  kind of invoice, or not yet on any), `?client=`, `?currency=`,
+  `?status=active|cancelled|all`, `?credit=true` (credit left), `?from=`,
+  `?to=`, `?search=`. Rows: `receipt_number`, `client`, `client_name`,
+  `currency`, `amount`, `unallocated`, `receipt_date`, `payment_method`,
+  `reference`, `notes`, `recorded_by`, `recorded_at`, `cancelled`,
+  `cancel_reason`, `allocations` (`invoice`, `invoice_number`, `amount`,
+  `source`, `source_id`, `ref`).
+- `GET /api/v1/client-receipts/open-invoices/?client=&currency=[&source=]` →
+  `credit` and the client's `invoices` still owing, oldest first.
+- `POST /api/v1/client-receipts/` — `client`, `currency`, `amount`,
+  `receipt_date`, `payment_method` (`cash|bank|mobile|cheque`), `reference`,
+  `notes`, `allocations: [{invoice, amount}]`. Send an `Idempotency-Key`
+  header (a fresh UUID per form open): a repeat returns the first receipt with
+  200 instead of 201.
+- `POST /api/v1/client-receipts/apply-credit/` — `client`, `currency`,
+  `allocations`. Uses the oldest receipt first. Returns the `credit` left.
+- `POST /api/v1/client-receipts/<id>/cancel/` — `reason` (required).
+
+Writes are Finance only and answer 400 with a `detail` sentence to show as is.
+A split is a normal payment on its invoice (`receipt`, `receipt_number` on
+`/payments/`); it cannot be edited or deleted there — cancel the receipt.

@@ -87,7 +87,9 @@ class Invoice(StatusModel):
             self.invoice_status = "paid"
         elif self.paid_amount > 0:
             self.invoice_status = "partially_paid"
-        elif self.invoice_status == "paid":
+        elif self.invoice_status in ("paid", "partially_paid"):
+            # Nothing is paid any more (the payments were cancelled): back to
+            # where it stood before any money came in.
             self.invoice_status = "sent" if self.sent_date else "draft"
 
         self.save(update_fields=["paid_amount", "invoice_status", "updated_at"])

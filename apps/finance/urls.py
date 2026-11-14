@@ -13,6 +13,7 @@ from apps.finance.views.loan import LoanViewSet
 from apps.finance.views.loan_payment import LoanPaymentViewSet
 from apps.finance.views.payments import PaymentViewSet
 from apps.finance.views.payroll_profile import PayrollProfileViewSet
+from apps.finance.views.receipts import ClientReceiptViewSet
 from apps.finance.views.salary import SalaryViewSet, SalaryBulkPaymentBatchViewSet
 
 app_name = "finance"
@@ -20,6 +21,7 @@ router = DefaultRouter()
 router.register("invoices", InvoiceViewSet, basename="invoice")
 router.register("invoice-line-items", InvoiceLineItemViewSet, basename="invoice-line-item")
 router.register("payments", PaymentViewSet, basename="payment")
+router.register("client-receipts", ClientReceiptViewSet, basename="client-receipt")
 router.register("salaries", SalaryViewSet, basename="salary")
 router.register("salary-bulk-payment-batches", SalaryBulkPaymentBatchViewSet, basename="salary-bulk-payment-batch")
 router.register("loans", LoanViewSet, basename="loan")

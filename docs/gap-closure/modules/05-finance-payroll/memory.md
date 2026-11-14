@@ -128,3 +128,17 @@ Tests: `test_invoice_billing_list.py` (5), including a cross-tenant check. `READ
 **Deliberate differences from Thosmamis:** one set of tabs for both pages (Thosmamis treats a trip's draft as already issued because its trips create their invoice at creation; Shehena's do not, so the send step applies to both). No `no_financials` tab (it needs the dashboard stage annotation Shehena lacks). The first draft for a file lists quotation / agency fee / debt note as recorded; Thosmamis's per-component VAT handling is not ported.
 
 Tests: `test_billing_pages.py` (6).
+
+## 2026-11-14 — Client receipts and client credit
+
+**Re-verification:** read Thosmamis's `apps/finance/models/receipt.py` and `apps/finance/services/receipts.py` in full.
+
+**Built:** `ClientReceipt` (migration `0008_client_receipts`), `Payment.receipt` and `Payment.trip_payment`, `apps/finance/services/receipts.py`, `ClientReceiptViewSet`. Same rules as Thosmamis: one client and currency per receipt, a split never more than the invoice owes, splits never more than the receipt, unused money is credit applied oldest receipt first, cancel needs a reason, a repeated Save records once.
+
+**Fixed on the way:** `Invoice.update_status_from_payments()` left an invoice `partially_paid` when its only payment was removed; it now falls back to `sent` / `draft`. `/payments/` refuses to edit or delete a payment that is a receipt split.
+
+**Found, not changed:** `/payments/` lets any tenant member create, edit or delete a plain payment, and creating one there does not recompute the invoice. `Invoice.record_payment()` accepts more than the invoice owes. Both predate this work.
+
+**Not ported:** Thosmamis's "closing rule" (no closing a file before it is invoiced) and automatic draft invoices kept in step with a file's financials.
+
+Tests: `test_client_receipts.py` (11), including a two-thread race on one invoice and a cross-tenant check.
