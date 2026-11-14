@@ -1,3 +1,4 @@
+from django.db.models import Prefetch
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status as http_status, viewsets
 from rest_framework.decorators import action
@@ -21,7 +22,20 @@ class TripViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     search_fields = ["reference", "origin", "destination"]
 
     def get_queryset(self):
-        return Trip.internal.all()
+        qs = Trip.internal.select_related("client", "vehicle", "driver", "fx_rates_updated_by")
+        if self.action != "list":
+            return qs
+        # The list shows each trip's trucks: one query for the page, not one
+        # per row. Only here — an action that changes assignments and then
+        # serializes the same object must read them fresh.
+        return qs.prefetch_related(
+            Prefetch(
+                "truck_assignments",
+                queryset=TruckAssignment.objects.exclude(assignment_status="cancelled")
+                .select_related("vehicle", "trailer").order_by("created_at"),
+                to_attr="live_assignments",
+            ),
+        )
 
     def get_permissions(self):
         if self.action == "cancel":

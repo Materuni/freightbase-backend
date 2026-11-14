@@ -149,3 +149,50 @@ def test_trips_created_at_the_same_moment_get_different_numbers():
     for t in threads:
         t.join()
     assert sorted(numbers) == list(range(1, 13))
+
+
+# -- the list's Trucks column ----------------------------------------------
+
+def test_list_gives_each_trips_trucks_without_a_query_per_trip():
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.fleet.models import Driver, Vehicle
+    from apps.transportation.models import TruckAssignment
+
+    tenant = make_tenant("t_trip_trucks")
+    user = User.objects.create_user(username=f"u{uuid.uuid4().hex[:6]}", email=f"{uuid.uuid4().hex[:6]}@example.com", password="x")
+    Membership.objects.create(user=user, tenant=tenant, role="staff", status="active")
+
+    def listing():
+        req = APIRequestFactory().get("/")
+        req.tenant = tenant
+        force_authenticate(req, user=user)
+        with CaptureQueriesContext(connection) as queries:
+            resp = TripViewSet.as_view({"get": "list"})(req)
+            rows = resp.data["results"] if isinstance(resp.data, dict) else resp.data
+        return {r["id"]: r for r in rows}, len(queries)
+
+    with schema_context(tenant.schema_name):
+        client = Client.objects.create(name="Test Client")
+        driver = Driver.objects.create(full_name="Test Driver")
+
+        def truck(plate):
+            return Vehicle.objects.create(name=plate, plate_number=plate, vehicle_type="truck")
+
+        two = make_trip(client=client)
+        TruckAssignment.objects.create(trip=two, vehicle=truck("T 111 AAA"), driver=driver)
+        TruckAssignment.objects.create(trip=two, vehicle=truck("T 222 BBB"), driver=driver)
+        TruckAssignment.objects.create(trip=two, vehicle=truck("T 999 ZZZ"), driver=driver, assignment_status="cancelled")
+        none = make_trip(client=client)
+
+        rows, few = listing()
+        assert rows[str(two.id)]["truck_count"] == 2
+        assert rows[str(two.id)]["truck_names"] == ["T 111 AAA", "T 222 BBB"]
+        assert rows[str(none.id)]["truck_count"] == 0 and rows[str(none.id)]["truck_names"] == []
+
+        for n in range(6):
+            extra = make_trip(client=client)
+            TruckAssignment.objects.create(trip=extra, vehicle=truck(f"T 30{n} CCC"), driver=driver)
+        _, many = listing()
+        assert many == few      # eight trips cost the same queries as two
