@@ -33,7 +33,8 @@ class ClearanceFile(StatusModel):
         ("Delete", "Delete"),
     ]
 
-    # Identity: number within the year, shown as "406/2026" (file_ref). The
+    # Identity: number within the year, shown as "406/2026" — or "007/2026",
+    # padded to three digits like trip numbers — in file_ref. The
     # same shape Thosmamis uses, so a clearing firm's files read the way
     # their paper files do. file_ref is stored (it never changes once given)
     # so lists can search and other modules can show it without rebuilding it.
@@ -89,7 +90,7 @@ class ClearanceFile(StatusModel):
 
     @staticmethod
     def format_ref(number, year) -> str:
-        return f"{number}/{year}"
+        return f"{number:03d}/{year}"
 
     @classmethod
     def highest_number_used(cls, year: int) -> int:

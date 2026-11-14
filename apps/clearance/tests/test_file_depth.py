@@ -65,8 +65,8 @@ def test_file_number_allocated_sequentially_per_year():
         year = current_year()
         assert [f1.file_number, f2.file_number, f3.file_number] == [1, 2, 3]
         assert {f1.file_year, f2.file_year, f3.file_year} == {year}
-        assert f3.file_ref == f"3/{year}"
-        assert str(f3) == f"3/{year}"
+        assert f3.file_ref == f"003/{year}"
+        assert str(f3) == f"003/{year}"
 
 
 def test_numbers_pass_9999_and_a_deleted_file_keeps_its_number():
@@ -156,7 +156,7 @@ def test_file_number_not_writable_via_serializer():
         f.refresh_from_db()
         assert f.file_number == original  # ignored, not applied
         assert f.file_year == current_year()
-        assert f.file_ref == f"{original}/{current_year()}"
+        assert f.file_ref == f"{original:03d}/{current_year()}"
 
 
 def test_file_numbering_isolated_across_tenants():

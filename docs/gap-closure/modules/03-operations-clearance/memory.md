@@ -88,3 +88,7 @@ Module 3 is now 🟢 feature-complete for its documented scope — all four phas
 **API change (frontend must follow in the same release):** `file_number` is now a number; show `file_ref`. PDF names are `file-406-2026_clearance.pdf` (a `/` cannot be in a file name).
 
 Tests: `test_file_depth.py` — sequence, past 9999, deleted file keeps its number, starting number, per-year restart, imported number kept and duplicates refused, search by number, read-only via API, tenant isolation, concurrency. The master tracker row in `README.md` is unchanged (status is the same; that file had uncommitted local edits).
+
+## 2026-11-14 — File references padded to three digits
+
+`file_ref` is now `007/2026` rather than `7/2026`, matching trip numbers (`001/2026`). Thosmamis itself shows clearance files unpadded (`406/2026/Client`) and pads only trips; padded here at Muniko's request so the two lists read alike. `file_number` is unchanged; migration `0015_pad_file_ref` rewrites stored references and is reversible. Searching `7/2026` still finds `007/2026`.

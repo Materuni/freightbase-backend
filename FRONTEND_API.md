@@ -78,7 +78,7 @@ access token.
 Clearance files and trips are numbered within the year and shown as
 number/year, with the client on the line beneath (not inside the number):
 
-- Clearance file: `file_ref` `"406/2026"` (`file_number` 406, `file_year` 2026).
+- Clearance file: `file_ref` `"406/2026"`, or `"007/2026"` below 100 (`file_number` 7, `file_year` 2026).
 - Trip: `reference` `"001/2026"` (`trip_number` 1, `trip_year` 2026).
 
 Show `file_ref` / `reference`; never build the string on the client. Both lists
