@@ -226,3 +226,11 @@
 **Not ported from Thosmamis:** payment method on branch transactions, balance adjustments, the stored daily snapshot with its Reconciled flag, and the balance check. None exist in this module's model.
 
 Tests: `test_branch_pages.py` (4), including staff scoping and a cross-tenant check.
+
+## 2026-11-15 — Payment method on branch transactions
+
+**Built:** `BranchTransaction.payment_method` (cash / bank / mobile / cheque), migration `0007_branchtransaction_payment_method`. Set explicitly from the payment being recorded at every creation site that knows it (cash request, bulk payment charges, salary, salary bulk charges, loan, leave, deposits and transfers via the API); reversals copy the original's; transfer-in copies the transfer's; anything else defaults in `save()` (`external_payment` → bank, otherwise cash). The backfill uses the type, refined by a paying cash request's `preferred_payment_method` where it fits (mobile for a branch debit, cheque for a bank payment), then copies onto reversals — verified forward and back on sample rows. The historical method of a cash request payment was never stored, so a bank/cheque or cash/mobile split before this migration is a best guess.
+
+`GET /branch-transactions/<id>/` uses `BranchTransactionDetailSerializer`: principal, fee, and the source (a cash request with its figures and people, like Thosmamis's "Paid request" panel). Not on the list, so no query per row.
+
+Tests: added to `test_branch_pages.py` (method for each of cash / mobile / bank / cheque and its reversal, deposit and transfer method including transfer-in, details of the paid request).

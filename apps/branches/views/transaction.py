@@ -8,7 +8,9 @@ from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember, IsHeadOfFinance
 from apps.branches.exceptions import InsufficientBalance
 from apps.branches.models import Branch, BranchTransaction
-from apps.branches.serializers import BranchTransactionSerializer, BranchTransactionApprovalSerializer
+from apps.branches.serializers import (
+    BranchTransactionApprovalSerializer, BranchTransactionDetailSerializer, BranchTransactionSerializer,
+)
 
 
 class BranchTransactionViewSet(TenantScopedMixin, mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -20,6 +22,11 @@ class BranchTransactionViewSet(TenantScopedMixin, mixins.RetrieveModelMixin, mix
 
     def get_queryset(self):
         return BranchTransaction.objects.select_related("branch", "destination_branch", "created_by", "decided_by")
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return BranchTransactionDetailSerializer
+        return BranchTransactionSerializer
 
     def get_permissions(self):
         if self.action in ("approve", "reject"):
@@ -101,6 +108,7 @@ class BranchTransactionViewSet(TenantScopedMixin, mixins.RetrieveModelMixin, mix
                     transaction_type="transfer_in",
                     currency=txn.currency,
                     amount=txn.amount,
+                    payment_method=txn.payment_method,
                     balance_before=dest_before,
                     balance_after=dest_after,
                     status="Active",

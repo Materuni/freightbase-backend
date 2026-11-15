@@ -153,3 +153,93 @@ def test_daily_balances_show_staff_only_their_branches_and_stay_in_the_tenant():
     with schema_context(tenant_b.schema_name):
         data = get(BranchViewSet, "daily_balances", owner_b, tenant_b)
         assert data["results"] == [] and data["branches"] == []
+
+
+# -- payment method and the paid request ----------------------------------
+
+def _approved_request(user, method="cash", amount="100"):
+    from apps.cash.models import CashRequest
+
+    cr = CashRequest.objects.create(
+        description="Fuel for T 123 ABC", currency="TZS", amount_requested=D(amount),
+        preferred_payment_method=method, requested_by=user,
+    )
+    cr.approve(user, amount=D(amount))
+    return cr
+
+
+@pytest.mark.parametrize("method, kind", [("cash", "expense"), ("mobile", "expense"),
+                                          ("bank", "external_payment"), ("cheque", "external_payment")])
+def test_a_paid_cash_request_records_how_it_was_paid(method, kind):
+    tenant = make_tenant("t_brp_method")
+    finance = make_user(tenant, archetype="finance", first="Neema", last="Kweka")
+    with schema_context(tenant.schema_name):
+        branch = Branch.objects.create(name="Dar HQ", branch_code="DAR", balance_tzs=D("1000"))
+        cr = _approved_request(finance, method="cash")
+        cr.process_payment(processed_by=finance, branch=branch, payment_method=method)
+        txn = BranchTransaction.objects.get(transaction_type=kind)
+        assert txn.payment_method == method
+
+        cr.cancel_payment(cancelled_by=finance, reason="Paid twice")
+        reversal = BranchTransaction.objects.get(transaction_type="reversal")
+        assert reversal.payment_method == method          # a reversal carries its original's method
+
+        row = rows(get(BranchTransactionViewSet, "list", finance, tenant))
+        assert {r["payment_method"] for r in row} == {method}
+
+
+def test_deposit_and_transfer_keep_the_chosen_method_and_the_transfer_in_follows():
+    from apps.branches.views import BranchViewSet as Branches
+
+    tenant = make_tenant("t_brp_method_dep")
+    owner = make_user(tenant, role="owner")
+    hof = make_user(tenant, archetype="finance", role="hod")
+    with schema_context(tenant.schema_name):
+        dar = Branch.objects.create(name="Dar HQ", branch_code="DAR", balance_tzs=D("1000"))
+        tun = Branch.objects.create(name="Tunduma", branch_code="TUN")
+
+        def post(viewset, action, user, data, pk):
+            req = APIRequestFactory().post("/", data, format="json")
+            req.tenant = tenant
+            force_authenticate(req, user=user)
+            return viewset.as_view({"post": action})(req, pk=str(pk))
+
+        dep = post(Branches, "deposits", owner, {"amount": "50", "currency": "TZS", "payment_method": "bank"}, dar.id)
+        assert dep.status_code == 201, dep.data
+        assert dep.data["payment_method"] == "bank"
+        plain = post(Branches, "deposits", owner, {"amount": "5", "currency": "TZS"}, dar.id)
+        assert plain.data["payment_method"] == "cash"
+        bad = post(Branches, "deposits", owner, {"amount": "5", "currency": "TZS", "payment_method": "barter"}, dar.id)
+        assert bad.status_code == 400
+
+        out = post(Branches, "transfers", owner,
+                   {"amount": "100", "currency": "TZS", "destination_branch": str(tun.id), "payment_method": "mobile"}, dar.id)
+        assert out.status_code == 201, out.data
+        approved = post(BranchTransactionViewSet, "approve", hof, {}, out.data["id"])
+        assert approved.status_code == 200, approved.data
+        assert BranchTransaction.objects.get(transaction_type="transfer_in").payment_method == "mobile"
+
+
+def test_transaction_details_show_the_cash_request_it_paid():
+    tenant = make_tenant("t_brp_source")
+    finance = make_user(tenant, archetype="finance", first="Neema", last="Kweka")
+    with schema_context(tenant.schema_name):
+        branch = Branch.objects.create(name="Dar HQ", branch_code="DAR", balance_tzs=D("1000"))
+        cr = _approved_request(finance, amount="250")
+        cr.process_payment(processed_by=finance, branch=branch, payment_method="cash", transaction_charges=D("5"))
+        txn = BranchTransaction.objects.get(transaction_type="expense")
+
+        detail = get(BranchTransactionViewSet, "retrieve", finance, tenant, pk=str(txn.id))
+        assert D(detail["principal_amount"]) == D("250") and D(detail["fee_amount"]) == D("5")
+        src = detail["source"]
+        assert src["kind"] == "cashrequest" and src["label"] == "Cash request"
+        assert src["title"] == cr.request_number and src["id"] == str(cr.id)
+        assert src["description"] == "Fuel for T 123 ABC"
+        assert D(src["amount_approved"]) == D("250") and D(src["amount_paid"]) == D("250")
+        assert src["requested_by"] == "Neema Kweka" and src["approved_by"] == "Neema Kweka"
+
+        # The list never reads the source (no query per row).
+        assert "source" not in rows(get(BranchTransactionViewSet, "list", finance, tenant))[0]
+
+        plain = BranchTransaction.objects.create(branch=branch, transaction_type="deposit", currency="TZS", amount=D("1"))
+        assert get(BranchTransactionViewSet, "retrieve", finance, tenant, pk=str(plain.id))["source"] is None

@@ -48,6 +48,12 @@ class BranchTransaction(TimeStampedModel):
         ("Active", "Active"),
         ("Canceled", "Canceled"),
     ]
+    PAYMENT_METHODS = [
+        ("cash", "Cash"),
+        ("bank", "Bank"),
+        ("mobile", "Mobile"),
+        ("cheque", "Cheque"),
+    ]
 
     branch = models.ForeignKey("branches.Branch", on_delete=models.CASCADE, related_name="transactions")
     transaction_type = models.CharField(max_length=20, choices=TRANSACTION_TYPES)
@@ -75,6 +81,13 @@ class BranchTransaction(TimeStampedModel):
     fee_amount = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
 
     description = models.TextField(blank=True)
+
+    # How the money moved. Cash and mobile money go through the branch's own
+    # balance (expense); bank and cheque settle outside it (external_payment).
+    # Set by whoever creates the row from the payment it records; a reversal
+    # carries its original's method; anything that does not say defaults by
+    # type (see save()).
+    payment_method = models.CharField(max_length=10, choices=PAYMENT_METHODS, blank=True, default="")
 
     # True for a 'reversal' row that undoes an earlier expense/external_payment
     # (Phase B, Module 8's cancel_payment()).
@@ -115,3 +128,8 @@ class BranchTransaction(TimeStampedModel):
 
     def __str__(self):
         return f"{self.branch_id} - {self.transaction_type} - {self.amount} {self.currency}"
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.payment_method:
+            self.payment_method = "bank" if self.transaction_type == "external_payment" else "cash"
+        super().save(*args, **kwargs)

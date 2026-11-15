@@ -83,6 +83,7 @@ class SalaryBulkPaymentBatch(TimeStampedModel):
 
                 BranchTransaction.objects.create(
                     branch=branch, transaction_type=txn_type, currency=currency, amount=charges,
+                    payment_method=payment_method,
                     status="Active", current_status="Approved",
                     description=f"Bulk salary payment charges for {len(salaries)} salaries" + (f" - {notes}" if notes else ""),
                     source_content_type=ContentType.objects.get_for_model(batch),
@@ -121,7 +122,7 @@ class SalaryBulkPaymentBatch(TimeStampedModel):
                         locked_branch.update_balance(original.currency, original.amount, operation="add")
                     reversal = BranchTransaction.objects.create(
                         branch_id=original.branch_id, transaction_type="reversal", currency=original.currency,
-                        amount=original.amount, is_reversal=True, status="Active", current_status="Approved",
+                        amount=original.amount, payment_method=original.payment_method, is_reversal=True, status="Active", current_status="Approved",
                         description=f"Reversed bulk salary payment charges: {reason or 'Bulk payment cancelled'}",
                         source_content_type=content_type, source_object_id=str(self.id),
                         created_by=cancelled_by, decided_by=cancelled_by,

@@ -181,3 +181,18 @@ A split is a normal payment on its invoice (`receipt`, `receipt_number` on
   that currency has never moved), `money_in` and `money_out` (`{currency:
   amount}`). `branches` lists the branches in scope with how many `days` each
   has, for tabs. Staff see only branches they are authorized on.
+
+## Branch transactions: payment method and what was paid
+
+- Every branch transaction has `payment_method`: `cash`, `bank`, `mobile` or
+  `cheque`. Cash and mobile money move the branch balance (`expense`); bank and
+  cheque settle outside it (`external_payment`). A reversal carries its
+  original's method; a transfer-in carries the transfer's.
+- `POST /branches/<id>/deposits/` and `/transfers/` take an optional
+  `payment_method` (default `cash`).
+- `GET /branch-transactions/<id>/` (not the list) adds `principal_amount`,
+  `fee_amount` and `source`: what the transaction paid for. A cash request
+  comes as `{kind: "cashrequest", label, id, title (request number),
+  description, category, currency, amount_requested, amount_approved,
+  amount_paid, payment_status, requested_by, approved_by, approved_at}`; any
+  other source as `{kind, label, id, title}`; `null` for a deposit or transfer.

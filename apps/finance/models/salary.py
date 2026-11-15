@@ -312,6 +312,7 @@ class Salary(StatusModel):
                 transaction_type="expense" if debits_branch_cash else "external_payment",
                 currency=self.currency,
                 amount=total_payment_amount,
+                payment_method=payment_method,
                 balance_before=before,
                 balance_after=after,
                 status="Active",
@@ -372,7 +373,7 @@ class Salary(StatusModel):
             if original:
                 reversal = BranchTransaction.objects.create(
                     branch_id=original.branch_id, transaction_type="reversal", currency=original.currency,
-                    amount=original.amount, is_reversal=True, status="Active", current_status="Approved",
+                    amount=original.amount, payment_method=original.payment_method, is_reversal=True, status="Active", current_status="Approved",
                     description=f"Reversed salary payment: {reason or 'Payment cancelled'}",
                     source_content_type=content_type, source_object_id=str(self.id),
                     created_by=cancelled_by, decided_by=cancelled_by,

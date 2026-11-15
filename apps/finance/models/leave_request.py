@@ -141,7 +141,7 @@ class LeaveRequest(StatusModel):
                 after = locked_branch.get_balance_by_currency(self.currency)
 
                 BranchTransaction.objects.create(
-                    branch=locked_branch, transaction_type="expense", currency=self.currency, amount=self.amount,
+                    branch=locked_branch, transaction_type="expense", currency=self.currency, amount=self.amount, payment_method=self.payment_method if self.payment_method in ("cash", "mobile") else "cash",
                     balance_before=before, balance_after=after, status="Active", current_status="Approved",
                     description=f"Leave payment: employee #{self.employee_id}" + (f" - {notes}" if notes else ""),
                     source_content_type=ContentType.objects.get_for_model(self), source_object_id=str(self.id),

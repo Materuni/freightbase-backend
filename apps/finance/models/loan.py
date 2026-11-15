@@ -246,6 +246,7 @@ class Loan(StatusModel):
                 transaction_type="expense" if debits_branch_cash else "external_payment",
                 currency=self.currency,
                 amount=amount,
+                payment_method=payment_method,
                 balance_before=before,
                 balance_after=after,
                 status="Active",
