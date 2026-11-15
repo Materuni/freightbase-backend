@@ -1,8 +1,9 @@
 from datetime import date
 
-from django.db import IntegrityError, models, transaction
+from django.db import models
 from django.utils import timezone
 from apps.core.models import StatusModel
+from apps.sequences.prefixed import register_prefixed, save_with_number
 
 
 class Letter(StatusModel):
@@ -69,25 +70,13 @@ class Letter(StatusModel):
         self.sent_date = timezone.now()
         self.save(update_fields=["approval_status", "sent_date", "updated_at"])
 
-    @classmethod
-    def _next_reference_number(cls, year: int) -> str:
-        prefix = f"LTR-{year}-"
-        last = cls.objects.filter(reference_number__startswith=prefix).order_by("-reference_number").first()
-        seq = int(last.reference_number.rsplit("-", 1)[-1]) + 1 if last else 1
-        return f"{prefix}{seq:04d}"
-
     def save(self, *args, **kwargs):
         if not self.reference_number:
-            year = date.today().year
-            for _ in range(5):
-                try:
-                    with transaction.atomic():
-                        self.__class__.objects.select_for_update().filter(
-                            reference_number__startswith=f"LTR-{year}-"
-                        )[:1]
-                        self.reference_number = self._next_reference_number(year)
-                        return super().save(*args, **kwargs)
-                except IntegrityError:
-                    self.reference_number = ""
-            raise IntegrityError("Could not allocate a unique letter reference number after retries.")
+            return save_with_number(
+                self, "reference_number", key="letter", code="LTR",
+                save=lambda: super(Letter, self).save(*args, **kwargs),
+            )
         return super().save(*args, **kwargs)
+
+
+register_prefixed(Letter, "reference_number", key="letter", code="LTR", label="Letters")

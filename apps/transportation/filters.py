@@ -11,4 +11,4 @@ class TripFilter(django_filters.FilterSet):
 
     class Meta:
         model = Trip
-        fields = ["trip_status", "direction", "client", "vehicle"]
+        fields = ["trip_year", "trip_status", "direction", "client", "vehicle"]

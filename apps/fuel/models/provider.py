@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.db import models, transaction
 from apps.core.models import StatusModel
+from apps.core.payments import locked_payment, non_negative_charges
 
 
 class FuelProvider(StatusModel):
@@ -30,6 +31,18 @@ class FuelProvider(StatusModel):
     def __str__(self):
         return self.name
 
+    def payment_key_used(self, key):
+        """Idempotency for deposits/repayments (apps.core.payments): the key
+        lives on the ledger entry, which exists with or without a source branch."""
+        from apps.fuel.models import SettlementLedgerEntry
+        entry = SettlementLedgerEntry.all_objects.filter(idempotency_key=key).only("provider_id").first()
+        if entry is None:
+            return False
+        if entry.provider_id != self.pk:
+            raise ValueError("This payment key belongs to another provider.")
+        return True
+
+    @locked_payment
     def deposit_cash(self, *, amount, processed_by, currency=None, source_branch=None, reference_code="", notes=""):
         """Credit this provider's cash balance. If `source_branch` is
         given, debits it for real via the same `Branch.update_balance`/
@@ -51,7 +64,9 @@ class FuelProvider(StatusModel):
                 if not locked_branch.has_sufficient_balance(currency, amount):
                     available = locked_branch.get_balance_by_currency(currency)
                     raise ValueError(f"Insufficient branch balance. Required: {currency} {amount}, Available: {currency} {available}")
+                branch_before = locked_branch.get_balance_by_currency(currency)
                 locked_branch.update_balance(currency, amount, operation="subtract")
+                branch_after = locked_branch.get_balance_by_currency(currency)
 
             provider = FuelProvider.objects.select_for_update().get(pk=self.pk)
             before = provider.cached_cash_balance
@@ -68,6 +83,7 @@ class FuelProvider(StatusModel):
             if source_branch is not None:
                 BranchTransaction.objects.create(
                     branch=locked_branch, transaction_type="expense", currency=currency, amount=amount,
+                    balance_before=branch_before, balance_after=branch_after,
                     status="Active", current_status="Approved",
                     description=notes or f"Fuel provider deposit: {provider.name}",
                     source_content_type=ContentType.objects.get_for_model(ledger_entry), source_object_id=str(ledger_entry.id),
@@ -77,6 +93,7 @@ class FuelProvider(StatusModel):
         self.refresh_from_db()
         return ledger_entry
 
+    @locked_payment
     def repay_credit(self, *, amount, processed_by, currency=None, source_branch=None, reference_code="", notes=""):
         """Reduce `cached_amount_owed`. Same optional branch-debit shape as
         `deposit_cash()` -- matches Thosmamis's
@@ -101,7 +118,9 @@ class FuelProvider(StatusModel):
                 if not locked_branch.has_sufficient_balance(currency, amount):
                     available = locked_branch.get_balance_by_currency(currency)
                     raise ValueError(f"Insufficient branch balance. Required: {currency} {amount}, Available: {currency} {available}")
+                branch_before = locked_branch.get_balance_by_currency(currency)
                 locked_branch.update_balance(currency, amount, operation="subtract")
+                branch_after = locked_branch.get_balance_by_currency(currency)
 
             before = provider.cached_amount_owed
             provider.cached_amount_owed = before - amount
@@ -117,6 +136,7 @@ class FuelProvider(StatusModel):
             if source_branch is not None:
                 BranchTransaction.objects.create(
                     branch=locked_branch, transaction_type="expense", currency=currency, amount=amount,
+                    balance_before=branch_before, balance_after=branch_after,
                     status="Active", current_status="Approved",
                     description=notes or f"Credit repayment: {provider.name}",
                     source_content_type=ContentType.objects.get_for_model(ledger_entry), source_object_id=str(ledger_entry.id),

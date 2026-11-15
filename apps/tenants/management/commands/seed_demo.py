@@ -107,7 +107,7 @@ class Command(BaseCommand):
         for i in range(46):
             dep = dt(random.randint(0, 175))
             trips.append(Trip.objects.create(
-                reference=f"TRP-{2026}{i+1:03d}", client=random.choice(clients),
+                client=random.choice(clients),
                 vehicle=random.choice(vehicles), driver=random.choice(drivers),
                 origin=random.choice(["Dar Port", "Dar es Salaam", "Arusha"]),
                 destination=random.choice(["Lusaka", "Lubumbashi", "Kigali", "Mwanza", "Mbeya"]),
@@ -137,7 +137,7 @@ class Command(BaseCommand):
                      for n in ["Oryx", "Puma Energy", "Total", "Lake Oil"]]
         stations = [FuelStation.objects.create(name=f"{p.name} {c}", provider=p, location=c)
                     for p in providers for c in random.sample(cities, 2)]
-        fo_status = ["requested", "approved", "issued", "issued", "rejected"]
+        fo_status = ["pending", "approved", "issued", "issued", "rejected"]
         for i in range(52):
             liters = Decimal(random.randint(80, 400))
             price = Decimal(random.choice([2900, 3000, 3100, 3200]))

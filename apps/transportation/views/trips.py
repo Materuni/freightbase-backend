@@ -1,3 +1,4 @@
+from django.db.models import Prefetch
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status as http_status, viewsets
 from rest_framework.decorators import action
@@ -21,7 +22,20 @@ class TripViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     search_fields = ["reference", "origin", "destination"]
 
     def get_queryset(self):
-        return Trip.internal.all()
+        qs = Trip.internal.select_related("client", "vehicle", "driver", "fx_rates_updated_by").order_by("-created_at")
+        if self.action != "list":
+            return qs
+        # The list shows each trip's trucks: one query for the page, not one
+        # per row. Only here — an action that changes assignments and then
+        # serializes the same object must read them fresh.
+        return qs.prefetch_related(
+            Prefetch(
+                "truck_assignments",
+                queryset=TruckAssignment.objects.exclude(assignment_status="cancelled")
+                .select_related("vehicle", "trailer").order_by("created_at"),
+                to_attr="live_assignments",
+            ),
+        )
 
     def get_permissions(self):
         if self.action == "cancel":
@@ -147,6 +161,18 @@ class TripViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
         trip = self.get_object()
         return Response(get_trip_financial_summary(trip))
+
+
+    # Invoices are made automatically: a trip's draft follows its quotation.
+    def perform_create(self, serializer):
+        trip = serializer.save()
+        from apps.finance.services.billing import sync_draft_quietly
+        sync_draft_quietly("transport", trip.pk, user=self.request.user)
+
+    def perform_update(self, serializer):
+        trip = serializer.save()
+        from apps.finance.services.billing import sync_draft_quietly
+        sync_draft_quietly("transport", trip.pk, user=self.request.user)
 
 
 class TruckAssignmentViewSet(TenantScopedMixin, viewsets.ModelViewSet):

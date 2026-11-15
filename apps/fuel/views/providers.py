@@ -49,7 +49,7 @@ class FuelProviderViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             provider.deposit_cash(
                 amount=amount, processed_by=request.user, currency=request.data.get("currency"),
                 source_branch=source_branch, reference_code=request.data.get("reference_code", ""),
-                notes=request.data.get("notes", ""),
+                notes=request.data.get("notes", ""), idempotency_key=request.data.get("idempotency_key") or request.headers.get("Idempotency-Key"),
             )
         except ValueError as e:
             return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
@@ -75,7 +75,7 @@ class FuelProviderViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             provider.repay_credit(
                 amount=amount, processed_by=request.user, currency=request.data.get("currency"),
                 source_branch=source_branch, reference_code=request.data.get("reference_code", ""),
-                notes=request.data.get("notes", ""),
+                notes=request.data.get("notes", ""), idempotency_key=request.data.get("idempotency_key") or request.headers.get("Idempotency-Key"),
             )
         except ValueError as e:
             return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)

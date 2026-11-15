@@ -1,7 +1,7 @@
-from datetime import date
 
-from django.db import IntegrityError, models, transaction
+from django.db import models
 from apps.core.models import StatusModel
+from apps.sequences.prefixed import register_prefixed, save_with_number
 
 
 class InBondFile(StatusModel):
@@ -47,28 +47,13 @@ class InBondFile(StatusModel):
         self.exited_count = units.filter(exited=True).count()
         self.save(update_fields=["chassis_count", "released_count", "exited_count", "updated_at"])
 
-    @classmethod
-    def _next_reference_number(cls, year: int) -> str:
-        prefix = f"BOND-{year}-"
-        last = (
-            cls.objects.filter(reference_number__startswith=prefix)
-            .order_by("-reference_number").first()
-        )
-        seq = int(last.reference_number.rsplit("-", 1)[-1]) + 1 if last else 1
-        return f"{prefix}{seq:04d}"
-
     def save(self, *args, **kwargs):
         if not self.reference_number:
-            year = date.today().year
-            for _ in range(5):
-                try:
-                    with transaction.atomic():
-                        self.__class__.objects.select_for_update().filter(
-                            reference_number__startswith=f"BOND-{year}-"
-                        )[:1]
-                        self.reference_number = self._next_reference_number(year)
-                        return super().save(*args, **kwargs)
-                except IntegrityError:
-                    self.reference_number = ""
-            raise IntegrityError("Could not allocate a unique bond reference number after retries.")
+            return save_with_number(
+                self, "reference_number", key="bond_file", code="BOND",
+                save=lambda: super(InBondFile, self).save(*args, **kwargs),
+            )
         return super().save(*args, **kwargs)
+
+
+register_prefixed(InBondFile, "reference_number", key="bond_file", code="BOND", label="Bond files")

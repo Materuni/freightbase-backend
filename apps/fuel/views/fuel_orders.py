@@ -10,6 +10,7 @@ from apps.cash.models import CashSystemConfiguration
 from apps.cash.permissions import can_approve_at_level, is_eligible_approver
 from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
+from apps.fuel.filters import FuelOrderFilter
 from apps.fuel.models import FuelOrder
 from apps.fuel.permissions import can_manage_fuel_orders
 from apps.fuel.serializers import FuelOrderSerializer
@@ -19,14 +20,34 @@ class FuelOrderViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = FuelOrderSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
     filter_backends = [DjangoFilterBackend, SearchFilter]
-    filterset_fields = ["order_status", "vehicle", "provider", "trip", "truck_assignment"]
-    search_fields = ["order_number"]
+    filterset_class = FuelOrderFilter
+    # Found by its own number, the trip or file it is for, the client, the truck or the provider.
+    search_fields = [
+        "order_number", "reference_code", "trip__reference", "clearance_file__file_ref",
+        "trip__client__name", "clearance_file__client__name", "vehicle__plate_number",
+        "truck_assignment__vehicle__plate_number", "office_asset__name", "provider__name",
+    ]
 
     def get_queryset(self):
-        return FuelOrder.internal.select_related("vehicle", "provider", "station", "requested_by")
+        return (
+            FuelOrder.internal.select_related(
+                "vehicle", "provider", "station", "requested_by", "approved_by", "issued_by", "office_asset",
+                "trip__client", "clearance_file__client",
+                "truck_assignment__vehicle", "truck_assignment__trailer", "truck_assignment__driver",
+            )
+            .prefetch_related(
+                "approvals__approver", "trip__truck_assignments__vehicle", "trip__truck_assignments__trailer",
+            )
+            .order_by("-created_at")
+        )
 
     def get_serializer_context(self):
         return {**super().get_serializer_context(), "request": self.request}
+
+    def _fresh(self, order):
+        """The order re-read after an action, so its approval steps (prefetched
+        before the action ran) include the decision just made."""
+        return self.get_serializer(self.get_queryset().get(pk=order.pk)).data
 
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
@@ -49,7 +70,7 @@ class FuelOrderViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             )
         except ValueError as e:
             return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
-        return Response(self.get_serializer(order).data)
+        return Response(self._fresh(order))
 
     @action(detail=True, methods=["post"])
     def reject(self, request, pk=None):
@@ -66,7 +87,7 @@ class FuelOrderViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             order.record_approval_decision(level=level, decided_by=request.user, status="rejected", notes=request.data.get("notes", ""))
         except ValueError as e:
             return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
-        return Response(self.get_serializer(order).data)
+        return Response(self._fresh(order))
 
     @action(detail=False, methods=["get"], url_path="by-approver")
     def by_approver(self, request):
@@ -88,7 +109,7 @@ class FuelOrderViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             order.issue(issued_by=request.user, liters_issued=request.data.get("liters_issued"), notes=request.data.get("notes", ""))
         except ValueError as e:
             return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
-        return Response(self.get_serializer(order).data)
+        return Response(self._fresh(order))
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -99,12 +120,12 @@ class FuelOrderViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             order.cancel(cancelled_by=request.user, reason=request.data.get("reason", ""))
         except ValueError as e:
             return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
-        return Response(self.get_serializer(order).data)
+        return Response(self._fresh(order))
 
     @action(detail=False, methods=["get"])
     def stats(self, request):
         """Stats grouped by provider -- mirrors CashRequestViewSet.stats's shape."""
-        qs = self.get_queryset()
+        qs = self.filter_queryset(self.get_queryset()).order_by()
         overall = qs.aggregate(total_orders=Count("id"), total_liters=Sum("liters_requested"), total_cost=Sum("total_cost"))
         by_status = list(qs.values("order_status").annotate(count=Count("id"), total_liters=Sum("liters_requested")))
         by_provider = list(

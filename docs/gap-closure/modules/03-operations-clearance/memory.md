@@ -76,3 +76,19 @@ Tests (`apps/clearance/tests/test_creation_documents.py`, 5): Declaration HOD up
 **A process note, not a code finding:** while writing these tests, ran the full project suite in the background and then kept editing files (new model/serializer/view/admin/urls) while it was still running — two unrelated `test_smoke.py` tests failed with an import error that didn't reproduce on an immediate rerun. Root cause: editing files that a long-running test session's later tests lazily re-import (URL conf resolution) mid-run, not a real bug. Waited for file edits to fully settle before the confirming run next time; worth remembering for any future phase that edits `urls.py`/`admin.py` while a background suite is mid-flight.
 
 Module 3 is now 🟢 feature-complete for its documented scope — all four phases (A/B/C/D) done, this time genuinely re-verified against the correct repo throughout. Per the master build order, next up is Module 4 Phases B–C (now inside `apps.transportation`/`apps.fleet`), to be redone against the correct repo the same way.
+
+## 2026-11-14 — File numbers move to Thosmamis's number/year shape
+
+**Re-verification:** re-read Thosmamis's live `ClearanceFile` (`file_number` integer + `file_year_created`, shown as `406/2026` with the client beneath on the list) and this module's `ClearanceFile.save()`.
+
+**What was wrong with the Phase B allocator (both repos):** `select_for_update().filter(...)[:1]` is never evaluated, so it locked nothing — only the unique constraint and the retry loop stopped duplicates here (Thosmamis has neither). The next number came from sorting the text (`CF-2026-9999` sorts after `CF-2026-10000`), and only among files not soft-deleted, so deleting the newest file made every later create ask for a number still taken and fail after five retries.
+
+**Built:** `file_number` is now an integer with `file_year`, unique together, plus a stored `file_ref` (`"406/2026"`). Numbers come from `apps.sequences` (one locked counter row per tenant, document type and year). Migration `0014_file_number_per_year` keeps existing numbers (`CF-2026-0007` → `7/2026`); a number in any other shape takes the next free number of the year the file was created in. Reversible. The client name is deliberately not stored in the reference (Thosmamis's `file_name` has to be re-synced when the client changes).
+
+**API change (frontend must follow in the same release):** `file_number` is now a number; show `file_ref`. PDF names are `file-406-2026_clearance.pdf` (a `/` cannot be in a file name).
+
+Tests: `test_file_depth.py` — sequence, past 9999, deleted file keeps its number, starting number, per-year restart, imported number kept and duplicates refused, search by number, read-only via API, tenant isolation, concurrency. The master tracker row in `README.md` is unchanged (status is the same; that file had uncommitted local edits).
+
+## 2026-11-14 — File references padded to three digits
+
+`file_ref` is now `007/2026` rather than `7/2026`, matching trip numbers (`001/2026`). Thosmamis itself shows clearance files unpadded (`406/2026/Client`) and pads only trips; padded here at Muniko's request so the two lists read alike. `file_number` is unchanged; migration `0015_pad_file_ref` rewrites stored references and is reversible. Searching `7/2026` still finds `007/2026`.

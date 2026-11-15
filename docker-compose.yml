@@ -1,18 +1,21 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:18-alpine  # match Neon (shehena_test runs PG 18)
     container_name: freightbase-db
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${DB_NAME:-freightbase}
-      POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      # Fixed local credentials — deliberately NOT read from .env, which may
+      # point at a remote DB (Neon). start_dev.sh uses the same values.
+      POSTGRES_DB: freightbase
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
     volumes:
-      - freightbase_pgdata:/var/lib/postgresql/data
+      # PG 18 images keep data under /var/lib/postgresql/18/docker, so mount the parent
+      - freightbase_pgdata18:/var/lib/postgresql
     ports:
       - "127.0.0.1:5440:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres}"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d freightbase"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -21,6 +24,9 @@ services:
     image: redis:7-alpine
     container_name: freightbase-redis
     restart: unless-stopped
+    ports:
+      # 6390 on the host so it never clashes with a local redis-server on 6379
+      - "127.0.0.1:6390:6379"
 
   web:
     build: .
@@ -29,6 +35,12 @@ services:
     env_file: .env
     environment:
       - RUN_MIGRATIONS=true
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=freightbase
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - REDIS_URL=redis://redis:6379/0
     command: python manage.py runserver 0.0.0.0:8000
     volumes:
       - ./:/app
@@ -46,6 +58,13 @@ services:
     container_name: freightbase-celery
     restart: unless-stopped
     env_file: .env
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=freightbase
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - REDIS_URL=redis://redis:6379/0
     command: celery -A freightbase worker -l info --concurrency=2
     volumes:
       - ./:/app
@@ -60,16 +79,25 @@ services:
     container_name: freightbase-celery-beat
     restart: unless-stopped
     env_file: .env
-    command: celery -A freightbase beat -l info
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=freightbase
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - REDIS_URL=redis://redis:6379/0
+    command: celery -A freightbase beat -l info --schedule /tmp/celerybeat-schedule
     volumes:
       - ./:/app
     depends_on:
+      db:
+        condition: service_healthy
       redis:
         condition: service_started
 
   frontend:
     build:
-      context: ../freightbase-frontend
+      context: ../../Frontend/freightbase-frontend
       dockerfile: Dockerfile.dev
     container_name: freightbase-frontend
     restart: unless-stopped
@@ -78,14 +106,14 @@ services:
       - NEXT_PUBLIC_API_PORT=8010
       - NEXT_PUBLIC_APP_PORT=3005
     volumes:
-      - ../freightbase-frontend:/app
+      - ../../Frontend/freightbase-frontend:/app
       - /app/node_modules
-      - /app/.next
+      - /app/.next-dev
     ports:
       - "3005:3000"
     depends_on:
       - web
 
 volumes:
-  freightbase_pgdata:
+  freightbase_pgdata18:
   media_data:

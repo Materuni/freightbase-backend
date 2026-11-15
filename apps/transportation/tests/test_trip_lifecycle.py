@@ -26,7 +26,7 @@ def make_user(username, tenant, *, role="staff"):
 
 def make_trip(**kwargs):
     client = kwargs.pop("client", None) or Client.objects.create(name="Test Client")
-    defaults = dict(reference=f"TRP-{Trip.objects.count() + 1}", client=client, origin="Dar", destination="Lusaka")
+    defaults = dict(client=client, origin="Dar", destination="Lusaka")
     defaults.update(kwargs)
     return Trip.objects.create(**defaults)
 
@@ -108,8 +108,8 @@ def test_complete_requires_delivered_or_returning():
 def test_cancel_rejected_when_completed_or_cancelled():
     tenant = make_tenant("t_trip_cancel_guard")
     with schema_context(tenant.schema_name):
-        completed = make_trip(reference="TRP-A", trip_status="completed")
-        cancelled = make_trip(reference="TRP-B", trip_status="cancelled")
+        completed = make_trip(trip_status="completed")
+        cancelled = make_trip(trip_status="cancelled")
         with pytest.raises(ValueError):
             trip_lifecycle.cancel_trip(completed)
         with pytest.raises(ValueError):
@@ -185,8 +185,8 @@ def test_vehicle_stays_reserved_while_another_active_assignment_exists():
         vehicle = make_vehicle()
         driver1 = make_driver(full_name="Driver One")
         driver2 = make_driver(full_name="Driver Two")
-        trip1 = make_trip(reference="TRP-SHARE-1", trip_status="planned")
-        trip2 = make_trip(reference="TRP-SHARE-2", trip_status="planned")
+        trip1 = make_trip(trip_status="planned")
+        trip2 = make_trip(trip_status="planned")
 
         assignment1 = TruckAssignment.objects.create(trip=trip1, vehicle=vehicle, driver=driver1)
         trip_lifecycle.sync_vehicle_and_driver_status(assignment1)
@@ -301,7 +301,7 @@ def test_truck_assignment_isolated_across_tenants():
     with schema_context(tenant_a.schema_name):
         vehicle_a = make_vehicle(plate_number="SHARED-PLATE")
         driver_a = make_driver()
-        trip_a = make_trip(reference="TRP-ISO", trip_status="planned")
+        trip_a = make_trip(trip_status="planned")
         TruckAssignment.objects.create(trip=trip_a, vehicle=vehicle_a, driver=driver_a)
         assert TruckAssignment.objects.count() == 1
 
@@ -310,6 +310,6 @@ def test_truck_assignment_isolated_across_tenants():
         # Same plate number, different tenant schema -- must not collide.
         vehicle_b = make_vehicle(plate_number="SHARED-PLATE")
         driver_b = make_driver()
-        trip_b = make_trip(reference="TRP-ISO", trip_status="planned")
+        trip_b = make_trip(trip_status="planned")
         TruckAssignment.objects.create(trip=trip_b, vehicle=vehicle_b, driver=driver_b)
         assert TruckAssignment.objects.count() == 1

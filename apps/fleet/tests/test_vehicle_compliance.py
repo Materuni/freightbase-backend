@@ -327,3 +327,31 @@ def test_vehicle_compliance_models_isolated_across_tenants():
         assert VehicleInsurance.objects.count() == 1
     with schema_context(tenant_b.schema_name):
         assert VehicleInsurance.objects.count() == 0
+
+
+def test_cancel_service_payment_reverses_every_partial_payment():
+    tenant = make_tenant("t_vsvc_cancel")
+    owner = make_user("vsvc_owner_c", tenant, role="owner")
+    staff = make_user("vsvc_staff_c", tenant)
+    with schema_context(tenant.schema_name):
+        branch = Branch.objects.create(name="HQ", branch_code="HQSC", balance_tzs=Decimal("10000"))
+        service = VehicleService.objects.create(
+            vehicle=make_vehicle(), service_date=date.today(), service_description="Brakes",
+            service_cost=Decimal("300"), created_by=staff,
+        )
+        call(VehicleServiceViewSet, {"post": "verify"}, owner, tenant, pk=service.id)
+        call(VehicleServiceViewSet, {"post": "approve"}, owner, tenant, pk=service.id)
+        call(VehicleServiceViewSet, {"post": "pay"}, owner, tenant, pk=service.id, data={"branch": str(branch.id), "amount": "100"})
+        call(VehicleServiceViewSet, {"post": "pay"}, owner, tenant, pk=service.id, data={"branch": str(branch.id), "amount": "50"})
+        branch.refresh_from_db()
+        assert branch.balance_tzs == Decimal("9850")
+
+        no_reason = call(VehicleServiceViewSet, {"post": "cancel_payment"}, owner, tenant, pk=service.id, data={})
+        assert no_reason.status_code == 400
+        resp = call(VehicleServiceViewSet, {"post": "cancel_payment"}, owner, tenant, pk=service.id, data={"reason": "Wrong vehicle"})
+        assert resp.status_code == 200, resp.data
+        assert resp.data["payment_status"] == "not_paid"
+        branch.refresh_from_db()
+        assert branch.balance_tzs == Decimal("10000")
+        again = call(VehicleServiceViewSet, {"post": "cancel_payment"}, owner, tenant, pk=service.id, data={"reason": "x"})
+        assert again.status_code == 400

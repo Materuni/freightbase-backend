@@ -1,10 +1,11 @@
-from datetime import date
 from decimal import Decimal
 
 from django.contrib.contenttypes.models import ContentType
-from django.db import IntegrityError, models, transaction
+from django.db import models, transaction
 from django.utils import timezone
 from apps.core.models import StatusModel
+from apps.sequences.prefixed import register_prefixed, save_with_number
+from apps.core.payments import locked_payment, non_negative_charges
 
 
 class CashRequest(StatusModel):
@@ -167,6 +168,7 @@ class CashRequest(StatusModel):
             raise ValueError("This request is not pending approval.")
         return self.record_approval_decision(level=level, decided_by=user, status="rejected", notes=notes)
 
+    @locked_payment
     def process_payment(self, *, processed_by, branch, payment_method=None, amount=None, transaction_charges=None, notes=""):
         """Pay this request from `branch`, debiting real money.
 
@@ -196,7 +198,7 @@ class CashRequest(StatusModel):
             raise ValueError(f"Payment amount exceeds remaining balance ({remaining}).")
 
         method = payment_method or self.preferred_payment_method
-        charges = Decimal(str(transaction_charges)) if transaction_charges else Decimal("0.00")
+        charges = non_negative_charges(transaction_charges)
         debits_branch_cash = method in ("cash", "mobile")
         debit_total = pay_amount + charges
 
@@ -224,6 +226,7 @@ class CashRequest(StatusModel):
                 amount=txn_amount,
                 principal_amount=pay_amount,
                 fee_amount=charges,
+                payment_method=method,
                 balance_before=before,
                 balance_after=after,
                 status="Active",
@@ -243,6 +246,7 @@ class CashRequest(StatusModel):
 
         return self
 
+    @locked_payment
     def cancel_payment(self, *, cancelled_by, reason=""):
         """Reverse every not-yet-reversed expense/external_payment
         transaction this request's payment(s) created, crediting the branch
@@ -272,16 +276,22 @@ class CashRequest(StatusModel):
         reversed_total = Decimal("0.00")
         with transaction.atomic():
             for original in to_reverse:
+                # Only a cash/mobile payment came out of the branch balance, so
+                # only its reversal puts money back and gets a balance snapshot.
+                before = after = None
                 if original.transaction_type == "expense":
                     locked_branch = Branch.objects.select_for_update().get(pk=original.branch_id)
+                    before = locked_branch.get_balance_by_currency(original.currency)
                     locked_branch.update_balance(original.currency, original.amount, operation="add")
+                    after = locked_branch.get_balance_by_currency(original.currency)
 
                 reversal = BranchTransaction.objects.create(
                     branch_id=original.branch_id,
                     transaction_type="reversal",
                     currency=original.currency,
                     amount=original.amount,
-                    is_reversal=True,
+                    payment_method=original.payment_method,
+                    is_reversal=True, balance_before=before, balance_after=after,
                     status="Active",
                     current_status="Approved",
                     description=f"Reversed payment for {self.request_number}" + (f" — {reason}" if reason else ""),
@@ -310,8 +320,9 @@ class CashRequest(StatusModel):
             source_content_type=content_type,
             source_object_id=str(self.id),
             transaction_type__in=["expense", "external_payment"],
-        ).select_related("branch").order_by("created_at")
+        ).select_related("branch", "created_by").order_by("created_at")
 
+    @locked_payment
     def cancel_single_payment(self, *, transaction_id, cancelled_by, reason=""):
         """Reverse one disbursement tranche (Thosmamis cancel with transaction_id)."""
         from apps.branches.models import Branch, BranchTransaction
@@ -338,16 +349,22 @@ class CashRequest(StatusModel):
         fee = original.fee_amount if original.fee_amount is not None else Decimal("0.00")
 
         with transaction.atomic():
+            # Only a cash/mobile payment came out of the branch balance, so
+            # only its reversal puts money back and gets a balance snapshot.
+            before = after = None
             if original.transaction_type == "expense":
                 locked_branch = Branch.objects.select_for_update().get(pk=original.branch_id)
+                before = locked_branch.get_balance_by_currency(original.currency)
                 locked_branch.update_balance(original.currency, original.amount, operation="add")
+                after = locked_branch.get_balance_by_currency(original.currency)
 
             reversal = BranchTransaction.objects.create(
                 branch_id=original.branch_id,
                 transaction_type="reversal",
                 currency=original.currency,
                 amount=original.amount,
-                is_reversal=True,
+                payment_method=original.payment_method,
+                is_reversal=True, balance_before=before, balance_after=after,
                 status="Active",
                 current_status="Approved",
                 description=f"Reversed payment for {self.request_number}" + (f" — {reason}" if reason else ""),
@@ -389,29 +406,17 @@ class CashRequest(StatusModel):
         self.suspend(changed_by=withdrawn_by, extra_fields=["approval_notes"])
         return self
 
-    @classmethod
-    def _next_request_number(cls, year: int) -> str:
-        prefix = f"CR-{year}-"
-        last = cls.objects.filter(request_number__startswith=prefix).order_by("-request_number").first()
-        seq = int(last.request_number.rsplit("-", 1)[-1]) + 1 if last else 1
-        return f"{prefix}{seq:04d}"
-
     def save(self, *args, **kwargs):
         if self._state.adding:
             from .system_config import CashSystemConfiguration
             config = CashSystemConfiguration.get_or_create_default()
             self.required_approval_levels = config.required_levels_for(self.amount_requested)
         if not self.request_number:
-            year = date.today().year
-            for _ in range(5):
-                try:
-                    with transaction.atomic():
-                        self.__class__.objects.select_for_update().filter(
-                            request_number__startswith=f"CR-{year}-"
-                        )[:1]
-                        self.request_number = self._next_request_number(year)
-                        return super().save(*args, **kwargs)
-                except IntegrityError:
-                    self.request_number = ""
-            raise IntegrityError("Could not allocate a unique cash request number after retries.")
+            return save_with_number(
+                self, "request_number", key="cash_request", code="CR",
+                save=lambda: super(CashRequest, self).save(*args, **kwargs),
+            )
         return super().save(*args, **kwargs)
+
+
+register_prefixed(CashRequest, "request_number", key="cash_request", code="CR", label="Cash requests")

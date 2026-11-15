@@ -8,7 +8,9 @@ from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember, IsHeadOfFinance
 from apps.branches.exceptions import InsufficientBalance
 from apps.branches.models import Branch, BranchTransaction
-from apps.branches.serializers import BranchTransactionSerializer, BranchTransactionApprovalSerializer
+from apps.branches.serializers import (
+    BranchTransactionApprovalSerializer, BranchTransactionDetailSerializer, BranchTransactionSerializer,
+)
 
 
 class BranchTransactionViewSet(TenantScopedMixin, mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -19,16 +21,48 @@ class BranchTransactionViewSet(TenantScopedMixin, mixins.RetrieveModelMixin, mix
     permission_classes = [IsAuthenticated, IsTenantMember]
 
     def get_queryset(self):
-        return BranchTransaction.objects.select_related("branch", "destination_branch", "created_by", "decided_by")
+        return BranchTransaction.objects.select_related("branch", "destination_branch", "created_by", "decided_by", "reverses")
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return BranchTransactionDetailSerializer
+        return BranchTransactionSerializer
 
     def get_permissions(self):
         if self.action in ("approve", "reject"):
             return [IsAuthenticated(), IsTenantMember(), IsHeadOfFinance()]
         return super().get_permissions()
 
+    @action(detail=False, methods=["get"], url_path="balance-check")
+    def balance_check(self, request):
+        """Per branch and currency: opening + in − out = expected balance, the
+        stored balance, the difference, and any breaks in the ledger (Thosmamis
+        BranchBalanceCheck). Owner/Admin and Head of Finance only: it shows
+        every branch's balance. ?branch=<id>&currency=TZS|USD|ZMW narrow it."""
+        from apps.accounts.models import Membership
+        from apps.branches.services.balance_check import build_balance_check, serialize
+
+        m = Membership.objects.filter(user=request.user, tenant=request.tenant, status="active").first()
+        allowed = getattr(request.user, "is_platform_admin", False) or bool(
+            m and (m.role in ("owner", "admin") or m.archetype == "finance"))
+        if not allowed:
+            return Response({"detail": "Only owners, admins and the Head of Finance can see the balance check."}, status=403)
+        branches = Branch.objects.all()
+        if request.query_params.get("branch"):
+            branches = branches.filter(pk=request.query_params["branch"])
+        results = build_balance_check(branches, request.query_params.get("currency") or None)
+        return Response({"results": serialize(results)})
+
+    @staticmethod
+    def _lock_pending(pk):
+        # No select_related: FOR UPDATE can't lock the nullable side of a join.
+        return BranchTransaction.objects.select_for_update().filter(
+            pk=pk, status="Pending", transaction_type__in=BranchTransaction.APPROVABLE_TYPES,
+        ).first()
+
     def _pending_or_404(self, pk):
         return BranchTransaction.objects.select_related("branch", "destination_branch").filter(
-            pk=pk, status="Pending", transaction_type__in=["deposit", "transfer_out"],
+            pk=pk, status="Pending", transaction_type__in=BranchTransaction.APPROVABLE_TYPES,
         ).first()
 
     @action(detail=True, methods=["post"])
@@ -42,7 +76,30 @@ class BranchTransactionViewSet(TenantScopedMixin, mixins.RetrieveModelMixin, mix
             return Response({"detail": "Pending branch transaction not found."}, status=http_status.HTTP_404_NOT_FOUND)
 
         with db_transaction.atomic():
-            if txn.transaction_type == "deposit":
+            # Re-read under a row lock: a second approve (double click, two
+            # tabs) waits here, then finds it already decided -- it must not
+            # credit the branch a second time.
+            txn = self._lock_pending(txn.pk)
+            if txn is None:
+                return Response({"detail": "This transaction has already been decided."}, status=http_status.HTTP_409_CONFLICT)
+            if txn.transaction_type in BranchTransaction.ADJUSTMENT_TYPES:
+                # A balance correction: the balance moves only now, on approval.
+                branch = Branch.objects.select_for_update().get(pk=txn.branch_id)
+                before = branch.get_balance_by_currency(txn.currency)
+                up = txn.transaction_type == "adjustment_in"
+                try:
+                    branch.update_balance(txn.currency, txn.amount, operation="add" if up else "subtract")
+                except InsufficientBalance:
+                    return Response({"detail": f"{branch.name} holds only {txn.currency} {before:,.2f}."},
+                                    status=http_status.HTTP_400_BAD_REQUEST)
+                txn.balance_before = before
+                txn.balance_after = branch.get_balance_by_currency(txn.currency)
+                self._mark_approved(txn, reason, request.user)
+                txn.save(update_fields=[
+                    "balance_before", "balance_after", "previous_status", "current_status",
+                    "status", "description", "decided_by", "updated_at",
+                ])
+            elif txn.transaction_type == "deposit":
                 branch = Branch.objects.select_for_update().get(pk=txn.branch_id)
                 before = branch.get_balance_by_currency(txn.currency)
                 branch.update_balance(txn.currency, txn.amount, operation="add")
@@ -101,6 +158,7 @@ class BranchTransactionViewSet(TenantScopedMixin, mixins.RetrieveModelMixin, mix
                     transaction_type="transfer_in",
                     currency=txn.currency,
                     amount=txn.amount,
+                    payment_method=txn.payment_method,
                     balance_before=dest_before,
                     balance_after=dest_after,
                     status="Active",
@@ -122,13 +180,17 @@ class BranchTransactionViewSet(TenantScopedMixin, mixins.RetrieveModelMixin, mix
         if txn is None:
             return Response({"detail": "Pending branch transaction not found."}, status=http_status.HTTP_404_NOT_FOUND)
 
-        txn.previous_status = txn.current_status
-        txn.current_status = "Rejected"
-        txn.status = "Canceled"
-        if reason:
-            txn.description = f"{txn.description}\nRejected reason: {reason}".strip()
-        txn.decided_by = request.user
-        txn.save(update_fields=["previous_status", "current_status", "status", "description", "decided_by", "updated_at"])
+        with db_transaction.atomic():
+            txn = self._lock_pending(txn.pk)
+            if txn is None:
+                return Response({"detail": "This transaction has already been decided."}, status=http_status.HTTP_409_CONFLICT)
+            txn.previous_status = txn.current_status
+            txn.current_status = "Rejected"
+            txn.status = "Canceled"
+            if reason:
+                txn.description = f"{txn.description}\nRejected reason: {reason}".strip()
+            txn.decided_by = request.user
+            txn.save(update_fields=["previous_status", "current_status", "status", "description", "decided_by", "updated_at"])
         return Response(BranchTransactionSerializer(txn).data)
 
     @staticmethod

@@ -49,7 +49,7 @@ def _clearance_files(filters):
     )
     headers = ["File #", "Client", "Type", "Priority", "File status", "Workflow", "Current stage"]
     rows = [
-        [f.file_number, f.client.name, f.file_type.name if f.file_type else "", f.priority, f.file_status,
+        [f.file_ref, f.client.name, f.file_type.name if f.file_type else "", f.priority, f.file_status,
          f.workflow_type.name if f.workflow_type else "", f.current_stage.name if f.current_stage else ""]
         for f in qs
     ]

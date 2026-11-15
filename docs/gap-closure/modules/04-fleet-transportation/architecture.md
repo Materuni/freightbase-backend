@@ -118,3 +118,11 @@ A normalized, trip/truck-scoped read view of a `cash.CashRequest` disbursement �
 - **Altered by:** `TransportationExpense.sync_from_cash_request()` — reads `cash.CashRequest`, writes only this model's own snapshot fields; never touches the `CashRequest` or its branch balance
 - **Final destination:** `transportation_transportationexpense` table, tenant schema
 - **Tenant isolation check:** tenant-scoped by schema; the linked `CashRequest` is resolved via a plain FK already confirmed tenant-scoped in Module 8
+
+### Trip number allocation (2026-11-14 — number + year, counter-backed)
+- **Source:** `Trip.save()`, on every create. `trip_number`, `trip_year` and `reference` are `editable=False` and read-only on `TripSerializer`. An import may pass `trip_number`/`trip_year` explicitly; they are kept as given.
+- **Used by:** `apps.sequences.services.next_number("trip", year)` reads and locks the tenant's `NumberSequence` row for (`trip`, year). Year is the departure year, or `timezone.localdate().year` when no departure date is set. The first time a year is used the row starts from `Trip.highest_number_used(year)` (all trips, deleted included).
+- **Altered by:** 1. `sequences_numbersequence.last_value` +1 (row locked until the transaction ends). 2. `transportation_trip` insert with `trip_number`, `trip_year`, `reference` (`"001/2026"`) in the same transaction — a failed insert rolls the counter back.
+- **Final destination:** `reference` is what the trips list, search (`?search=002/2026`), cash requests, fuel attribution notes and the analytics export show; `trip_year` is a list filter.
+- **Tenant isolation check:** the counter row lives in the tenant's own schema — `test_tenants_number_their_own_trips`. Uniqueness is the database's: `trip_number_unique_per_year` and the unique `reference`.
+

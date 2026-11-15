@@ -1,6 +1,7 @@
 from rest_framework.exceptions import PermissionDenied
 
 from apps.core.exceptions import WorkspaceNotReady
+from apps.core.utils.audit import reset_current_user, set_current_user
 
 
 class TenantScopedMixin:
@@ -21,6 +22,13 @@ class TenantScopedMixin:
         if tenant is not None and tenant.schema_status != "ready":
             raise WorkspaceNotReady(schema_status=tenant.schema_status)
         super().initial(request, *args, **kwargs)
+        # Authenticated by now: audit fields (AuditedModel) stamp this user.
+        self._audit_token = set_current_user(request.user)
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        reset_current_user(getattr(self, "_audit_token", None))
+        self._audit_token = None
+        return super().finalize_response(request, response, *args, **kwargs)
 
     def perform_destroy(self, instance):
         instance.soft_delete(changed_by=self.request.user)

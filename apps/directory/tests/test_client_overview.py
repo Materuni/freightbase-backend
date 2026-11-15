@@ -180,7 +180,7 @@ def test_trips_included_in_overview():
     owner = make_user("c360_owner8", tenant, role="owner")
     with schema_context(tenant.schema_name):
         client = Client.objects.create(name="Acme Ltd")
-        Trip.objects.create(reference="TRP-C360-1", client=client, origin="Dar", destination="Lusaka")
+        Trip.objects.create(client=client, origin="Dar", destination="Lusaka")
 
         resp = call_overview(owner, tenant, client)
         assert resp.data["trips"]["pagination"]["count"] == 1

@@ -5,6 +5,7 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from apps.core.models import StatusModel
+from apps.core.payments import locked_payment, reverse_branch_payments, non_negative_charges
 
 
 class LeaveRequest(StatusModel):
@@ -114,7 +115,8 @@ class LeaveRequest(StatusModel):
         self.save(update_fields=["approval_status", "approved_by", "approval_timestamp", "rejection_reason", "updated_at"])
         return self
 
-    def process_payment(self, *, processed_by, branch, payment_method="bank", notes=""):
+    @locked_payment
+    def process_payment(self, *, processed_by, branch, payment_method="cash", notes=""):
         """Mark approved leave as paid. Debits a real branch balance only
         if `amount` is positive -- matches Thosmamis's own
         `if self.amount > 0 and self.branch:` guard (unpaid leave has
@@ -130,18 +132,24 @@ class LeaveRequest(StatusModel):
 
         with transaction.atomic():
             if self.amount > 0:
+                # Cash and mobile come out of the branch till; bank/cheque are
+                # recorded outside it (they used to debit the till too).
+                till = payment_method in ("cash", "mobile")
                 locked_branch = Branch.objects.select_for_update().get(pk=branch.pk)
-                if not locked_branch.has_sufficient_balance(self.currency, self.amount):
-                    available = locked_branch.get_balance_by_currency(self.currency)
-                    raise ValueError(
-                        f"Insufficient funds. Required: {self.currency} {self.amount}, Available: {self.currency} {available}"
-                    )
-                before = locked_branch.get_balance_by_currency(self.currency)
-                locked_branch.update_balance(self.currency, self.amount, operation="subtract")
-                after = locked_branch.get_balance_by_currency(self.currency)
+                before = after = None
+                if till:
+                    if not locked_branch.has_sufficient_balance(self.currency, self.amount):
+                        available = locked_branch.get_balance_by_currency(self.currency)
+                        raise ValueError(
+                            f"Insufficient funds. Required: {self.currency} {self.amount}, Available: {self.currency} {available}"
+                        )
+                    before = locked_branch.get_balance_by_currency(self.currency)
+                    locked_branch.update_balance(self.currency, self.amount, operation="subtract")
+                    after = locked_branch.get_balance_by_currency(self.currency)
 
                 BranchTransaction.objects.create(
-                    branch=locked_branch, transaction_type="expense", currency=self.currency, amount=self.amount,
+                    branch=locked_branch, transaction_type="expense" if till else "external_payment",
+                    currency=self.currency, amount=self.amount, payment_method=payment_method,
                     balance_before=before, balance_after=after, status="Active", current_status="Approved",
                     description=f"Leave payment: employee #{self.employee_id}" + (f" - {notes}" if notes else ""),
                     source_content_type=ContentType.objects.get_for_model(self), source_object_id=str(self.id),
@@ -155,4 +163,18 @@ class LeaveRequest(StatusModel):
             self.paid_at = timezone.now()
             self.save()
 
+        return self
+
+    @locked_payment
+    def cancel_payment(self, *, cancelled_by, reason=""):
+        """Undo a leave payout made by mistake; the leave stays approved."""
+        from django.db import transaction
+        if self.payment_status != "paid":
+            raise ValueError("This leave has not been paid.")
+        with transaction.atomic():
+            reverse_branch_payments(self, cancelled_by=cancelled_by, reason=reason, label="leave payment")
+            self.payment_status = "not_paid"
+            self.paid_by = None
+            self.paid_at = None
+            self.save()
         return self

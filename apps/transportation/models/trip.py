@@ -1,12 +1,15 @@
-from datetime import date
-
 from django.conf import settings
-from django.db import models, transaction, IntegrityError
+from django.db import models, transaction
+from django.db.models import Max
 
-from apps.core.models import StatusModel
+from apps.core.models import AuditedModel, StatusModel
+from apps.sequences import registry as sequence_registry
+from apps.sequences.services import current_year, next_number
+
+TRIP_SEQUENCE_KEY = "trip"
 
 
-class Trip(StatusModel):
+class Trip(AuditedModel, StatusModel):
     """A transportation trip for a client, assigned to a vehicle/driver."""
     TRIP_STATUS = [("planned", "Planned"), ("in_transit", "In Transit"), ("delivered", "Delivered"),
                    ("returning", "Returning"), ("completed", "Completed"), ("cancelled", "Cancelled")]
@@ -14,7 +17,13 @@ class Trip(StatusModel):
     CURRENCY = [("TZS", "Tanzanian Shilling"), ("USD", "US Dollar"), ("ZMW", "Zambian Kwacha")]
     QUOTATION_MODE = [("manual", "Manual"), ("auto", "Auto")]
 
-    reference = models.CharField(max_length=50, unique=True, blank=True)
+    # Identity: number within the year, shown as "001/2026" (reference) —
+    # the shape Thosmamis's trip names use, without the client name in it.
+    # reference is stored (it never changes once given) so lists can search
+    # it and other modules can show it.
+    trip_number = models.PositiveIntegerField(editable=False)
+    trip_year = models.PositiveSmallIntegerField(editable=False)
+    reference = models.CharField(max_length=50, unique=True, editable=False)
     client = models.ForeignKey("directory.Client", on_delete=models.CASCADE, related_name="trips")
     vehicle = models.ForeignKey("fleet.Vehicle", null=True, blank=True, on_delete=models.SET_NULL, related_name="trips")
     driver = models.ForeignKey("fleet.Driver", null=True, blank=True, on_delete=models.SET_NULL, related_name="trips")
@@ -58,29 +67,42 @@ class Trip(StatusModel):
         blank=True, help_text="Free-text notes, including fuel-completion-gate override reasons (see trip_lifecycle.py).",
     )
 
+    class Meta(StatusModel.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["trip_year", "trip_number"], name="trip_number_unique_per_year"),
+        ]
+
     def __str__(self):
         return f"{self.reference} ({self.origin} → {self.destination})"
 
+    @staticmethod
+    def format_reference(number, year) -> str:
+        return f"{number:03d}/{year}"
+
     @classmethod
-    def _next_reference(cls, year: int | None = None) -> str:
-        year = year or date.today().year
-        prefix = f"TR{year}"
-        last = cls.objects.filter(reference__startswith=prefix).order_by("-reference").first()
-        seq = int(last.reference[len(prefix):]) + 1 if last else 1
-        return f"{prefix}{seq:03d}"
+    def highest_number_used(cls, year: int) -> int:
+        """Highest trip number on any trip of that year — deleted trips
+        included, since their numbers are never given again."""
+        return cls.all_objects.filter(trip_year=year).aggregate(m=Max("trip_number"))["m"] or 0
 
     def save(self, *args, **kwargs):
-        if not self.reference:
-            year = self.departure_date.year if self.departure_date else date.today().year
-            for _ in range(5):
-                try:
-                    with transaction.atomic():
-                        type(self).objects.select_for_update().filter(
-                            reference__startswith=f"TR{year}"
-                        )[:1]
-                        self.reference = self._next_reference(year)
-                        return super().save(*args, **kwargs)
-                except IntegrityError:
-                    self.reference = ""
-            raise IntegrityError("Could not allocate a unique trip reference after retries.")
-        return super().save(*args, **kwargs)
+        """A new trip takes the next number of its year (the departure year,
+        or this year when no departure date is set) from the tenant's counter
+        (apps.sequences), inside the same transaction as the insert. A number
+        passed in explicitly (an import of existing trips) is kept."""
+        if not self._state.adding:
+            return super().save(*args, **kwargs)
+        if not self.trip_year:
+            self.trip_year = self.departure_date.year if self.departure_date else current_year()
+        with transaction.atomic():
+            if not self.trip_number:
+                self.trip_number = next_number(TRIP_SEQUENCE_KEY, self.trip_year)
+            self.reference = self.format_reference(self.trip_number, self.trip_year)
+            return super().save(*args, **kwargs)
+
+
+sequence_registry.register(
+    TRIP_SEQUENCE_KEY, "Trips",
+    highest_used=Trip.highest_number_used,
+    format_number=Trip.format_reference,
+)

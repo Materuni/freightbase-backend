@@ -20,7 +20,7 @@ class ClearanceFileFilter(django_filters.FilterSet):
     class Meta:
         model = ClearanceFile
         fields = [
-            "file_type", "clearance_sub_type", "file_status", "priority", "client",
+            "file_year", "file_type", "clearance_sub_type", "file_status", "priority", "client",
             "workflow_type", "status", "assigned_to",
         ]
 

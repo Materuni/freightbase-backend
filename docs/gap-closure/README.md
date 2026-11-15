@@ -1,6 +1,6 @@
 # Freightbase Gap-Closure Program
 
-**Purpose.** Freightbase is a copy of Thosmamis — the proven system already running Kezmak's first client — rebuilt with multi-tenant architecture (schema-per-tenant, subdomain routing, plan/billing) so it can be sold to more than one client. The tenant-architecture wrapper is already correct and largely built. What's missing is the business logic *inside* it: module by module, Freightbase needs to reach functional parity with Thosmamis.
+**Purpose.** Freightbase is a copy of Thosmamis — the proven system already running Thosma Logistics (Thosma is the client; Freightbase/Shehena is Muniko's own independent venture, not Kezmak's) — rebuilt with multi-tenant architecture (schema-per-tenant, subdomain routing, plan/billing) so it can be sold to more than one client. The tenant-architecture wrapper is already correct and largely built. What's missing is the business logic *inside* it: module by module, Freightbase needs to reach functional parity with Thosmamis.
 
 This folder is the working plan for two backend developers to close that gap in a structured, trackable way.
 

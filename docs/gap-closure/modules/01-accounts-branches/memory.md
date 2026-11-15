@@ -216,3 +216,32 @@
 - Client 360 ownership: resolved to Module 2 (already built there in its own Phase B, 2026-08-11).
 
 **Next steps:** Module 1 is now feature-complete for its documented scope (Phases A–E all done). Per the master build order, Module 6 (Fuel Management) is next.
+
+## 2026-11-14 — Read-side additions for the branch pages
+
+**Re-verification:** read Thosmamis's `BranchDetails.tsx`, `Transactions.tsx` and `DailyBranchBalances.tsx` against this module's serializers and views.
+
+**Built (read only — no change to how money moves):** `BranchSerializer` adds `manager_name`, `parent_branch_name`, `sub_branches_count`, `authorized_users_count` (annotated on list/detail). `BranchTransactionSerializer` adds branch and people names. New `GET /branches/daily-balances/`: one row per branch and day, closing balance per currency carried forward, money in/out per currency — derived from approved transactions, same source as the single-branch `daily-balance` action, so there is still no separate snapshot table to drift.
+
+**Not ported from Thosmamis:** payment method on branch transactions, balance adjustments, the stored daily snapshot with its Reconciled flag, and the balance check. None exist in this module's model.
+
+Tests: `test_branch_pages.py` (4), including staff scoping and a cross-tenant check.
+
+## 2026-11-15 — Payment method on branch transactions
+
+**Built:** `BranchTransaction.payment_method` (cash / bank / mobile / cheque), migration `0007_branchtransaction_payment_method`. Set explicitly from the payment being recorded at every creation site that knows it (cash request, bulk payment charges, salary, salary bulk charges, loan, leave, deposits and transfers via the API); reversals copy the original's; transfer-in copies the transfer's; anything else defaults in `save()` (`external_payment` → bank, otherwise cash). The backfill uses the type, refined by a paying cash request's `preferred_payment_method` where it fits (mobile for a branch debit, cheque for a bank payment), then copies onto reversals — verified forward and back on sample rows. The historical method of a cash request payment was never stored, so a bank/cheque or cash/mobile split before this migration is a best guess.
+
+`GET /branch-transactions/<id>/` uses `BranchTransactionDetailSerializer`: principal, fee, and the source (a cash request with its figures and people, like Thosmamis's "Paid request" panel). Not on the list, so no query per row.
+
+Tests: added to `test_branch_pages.py` (method for each of cash / mobile / bank / cheque and its reversal, deposit and transfer method including transfer-in, details of the paid request).
+
+## 2026-11-15 — Balance effect, and a snapshot on every balance move
+
+**Why:** the branch transactions page showed a net that didn't add up to the balances. Two causes: (1) the page counted every `reversal` as money in, but reversing a bank/cheque payment never touched the balance (the payment hadn't either); (2) a branch's opening balance (seeded, or set outside the app) has no transaction, so the net can never include it. Separately, reversals, bulk-payment charges and fuel-provider top-ups/repayments moved the balance without recording `balance_before`/`balance_after`, so the daily closing balance skipped them.
+
+**Built:** `BranchTransaction.balance_effect` (`in` / `out` / `none`), read off the snapshot when there is one, else the type, with a reversal decided by the payment it undid; exposed on the list (`reverses` is select_related, no extra query). Every balance-moving creation site now records its snapshot (cash request reversals ×2, bulk payment charges and their reversal, salary reversal, salary bulk charges and their reversal, fuel provider deposit and credit repayment). `daily_balances` classifies in/out the same way. Migration `0008_backfill_balance_snapshots` fills missing snapshots by walking each branch/currency back from today's balance, re-anchoring on every row that already has one; existing snapshots are never changed.
+
+**Invariant:** over a branch's whole history, opening + Σin − Σout = balance. The frontend shows Opening / In / Out / Net / Balance now on the All tab with no search; filtered views show movement only.
+
+Tests: `test_branch_pages.py` — balance effect and snapshots on cash and bank reversals with the opening + net = balance check; the backfill walk.
+

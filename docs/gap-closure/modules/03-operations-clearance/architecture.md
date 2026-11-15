@@ -23,12 +23,12 @@
 - **Final destination:** unchanged (`clearance_clearancefile`, `clearance_clearancestatusevent` tables)
 - **Tenant isolation check:** unchanged — `assigned_to` is a FK to shared-schema `User`, but `ClearanceFile` itself is tenant-scoped, and the Declaration-HOD check resolves `DepartmentAssignment` (tenant-scoped, per Module 1 Phase D) for the correct tenant explicitly, not "any tenant this user happens to hold an HOD archetype in" — confirmed by a cross-tenant test (a user who's Declaration HOD in tenant A must not be treated as one when acting on a file in tenant B)
 
-### File number allocation (Phase B)
-- **Source:** `ClearanceFile.save()`, triggered on every create — `file_number` is `editable=False` so no request body value ever reaches it
-- **Used by:** `_next_file_number(year)` reads the highest existing `CF-<year>-*` row for the current year
-- **Altered by:** `ClearanceFile.file_number`, set once at creation inside a `select_for_update`-locked retry loop (mirrors `CashRequest._next_request_number`/`InBondFile._next_reference_number`, and Thosmamis's own live `ClearanceFile.save()` allocator)
-- **Final destination:** `clearance_clearancefile.file_number`
-- **Tenant isolation check:** the `select_for_update()` query resolves within the current schema only — confirmed by `test_file_numbering_isolated_across_tenants` and `test_concurrent_file_creation_does_not_collide_on_file_number`
+### File number allocation (replaced 2026-11-14 — number + year, counter-backed)
+- **Source:** `ClearanceFile.save()`, on every create. `file_number`, `file_year` and `file_ref` are `editable=False` and read-only on the serializer, so no request value reaches them. An import may pass `file_number`/`file_year` explicitly; they are kept as given.
+- **Used by:** `apps.sequences.services.next_number("clearance_file", year)` reads and locks the tenant's `NumberSequence` row for (`clearance_file`, year). The first time a year is used the row starts from `ClearanceFile.highest_number_used(year)` (all files, deleted included). Year is `timezone.localdate().year`.
+- **Altered by:** 1. `sequences_numbersequence.last_value` +1 (row locked until the transaction ends). 2. `clearance_clearancefile` insert with `file_number` (integer), `file_year`, `file_ref` (`"406/2026"`), in the same transaction — a failed insert rolls the counter back.
+- **Final destination:** `file_ref` is what lists, search (`?search=406/2026`), PDFs, transfer notifications and the analytics export show; `file_year` is a list filter. `GET/PATCH /api/v1/number-sequences/` shows and sets the next number (Owner/Admin/HOD).
+- **Tenant isolation check:** `NumberSequence` is a tenant app table, so the counter lives in the tenant's own schema — `test_file_numbering_isolated_across_tenants`, `test_tenants_do_not_share_a_counter`. Uniqueness is the database's: `clearance_file_number_unique_per_year`.
 
 ### update_declaration_references (Phase B)
 - **Source:** `PATCH /api/v1/clearance-files/{id}/declaration-references/` via `ClearanceFileViewSet` — same URL shape as Thosmamis's real endpoint

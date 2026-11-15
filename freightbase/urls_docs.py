@@ -32,6 +32,7 @@ SCHEMA_API_MODULES = (
     "apps.cash.urls",
     "apps.documents.urls",
     "apps.letters.urls",
+    "apps.sequences.urls",
     "apps.billing.urls_public",
     "apps.billing.urls",
 )
@@ -66,6 +67,7 @@ urlpatterns = [
     path("api/v1/", include("apps.cash.urls")),
     path("api/v1/", include("apps.documents.urls")),
     path("api/v1/", include("apps.letters.urls")),
+    path("api/v1/", include("apps.sequences.urls")),
     path("api/v1/", include("apps.billing.urls_public")),
     path("api/v1/billing/", include("apps.billing.urls")),
 ]

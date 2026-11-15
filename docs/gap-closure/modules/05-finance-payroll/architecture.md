@@ -165,3 +165,17 @@ One compensation row per employee in the tenant schema. `employee` is a OneToOne
 - **Final destination:** compensation source of truth for the tenant
 - **Tenant isolation check:** tenant schema + OneToOne; cross-tenant test
 
+### Billing pages: list and make draft (2026-11-14)
+- **Source:** `GET /api/v1/clearance-billing/`, `GET /api/v1/transport-billing/` (any tenant member); `POST .../make-draft/` from a "To invoice" row (Finance, Owner, Admin or HOD).
+- **Used by / read by:** `apps.finance.services.billing` reads `ClearanceFile` (`quotation_agreed + agency_fee + debt_note`) or `Trip` (`quotation_amount` + active `TripAdditionalCharge`s in the trip currency — the trip finance tab's own "total billable"), and the live (not deleted, not cancelled) `Invoice`s on them in the same currency. An invoice's state is derived from `total_amount`, `paid_amount` and `due_date`.
+- **Altered by / written to:** the list writes nothing. Make draft: 1. locks the file / trip row; 2. creates one `Invoice` (`draft`, numbered by `apps.sequences`); 3. creates its `InvoiceLineItem`s, whose save recomputes the invoice totals. All in one transaction.
+- **Final destination:** the draft appears on the Draft tab and on `/invoices`; sending and paying use the existing invoice endpoints.
+- **Tenant isolation check:** every queryset is `ClearanceFile.internal` / `Trip.internal` / `Invoice.internal` inside the tenant schema; `test_unknown_tab_is_refused_and_tenants_see_only_their_own` covers list and make-draft across tenants.
+
+### Client receipt: record, apply credit, cancel (2026-11-14)
+- **Source:** `POST /api/v1/client-receipts/`, `.../apply-credit/`, `.../<id>/cancel/`, called by Finance from the Payments tab of a billing page.
+- **Used by / read by:** `apps.finance.services.receipts` reads the client's open `Invoice`s in the receipt's currency (locked with `select_for_update` before amounts are checked), and, for credit, the client's uncancelled `ClientReceipt`s (locked) and their active splits.
+- **Altered by / written to:** record — 1. `ClientReceipt` (numbered `RCT-<year>-<n>` by `apps.sequences`); 2. per split, a `Payment` with `receipt` set; 3. for a split onto a trip's invoice, a confirmed `TripPayment` linked from the `Payment`; 4. `Invoice.paid_amount` / `invoice_status` via `update_status_from_payments()`. Cancel — each split `Payment` soft-deleted, its `TripPayment` set to `cancelled`, each invoice recomputed, then `cancelled_at/by/reason` on the receipt. Each operation is one transaction. **No branch balance is touched**: this is banked client money, not office cash.
+- **Final destination:** invoices' paid / outstanding feed both billing pages and `/invoices`; `TripPayment` feeds the trip finance tab's "payments received"; `ClientReceipt.unallocated()` is the client's credit.
+- **Tenant isolation check:** `ClientReceipt.internal`, `Invoice.internal` and `Client.internal` inside the tenant schema; an invoice id from another tenant is simply not found (`test_receipts_are_isolated_across_tenants`).
+

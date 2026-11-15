@@ -41,7 +41,7 @@ def make_user(username, tenant, *, role="staff", archetype="none"):
 
 def make_trip(**kwargs):
     client = kwargs.pop("client", None) or Client.objects.create(name="Test Client")
-    defaults = dict(reference=f"TRP-{Trip.objects.count() + 1}", client=client, origin="Dar", destination="Lusaka")
+    defaults = dict(client=client, origin="Dar", destination="Lusaka")
     defaults.update(kwargs)
     return Trip.objects.create(**defaults)
 

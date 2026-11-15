@@ -1,3 +1,4 @@
+from django.urls import path
 from rest_framework.routers import DefaultRouter
 from apps.clearance.views.clearance_files import ClearanceFileViewSet
 from apps.clearance.views.clearance_workflow import (
@@ -6,6 +7,7 @@ from apps.clearance.views.clearance_workflow import (
 from apps.clearance.views.clearance_file_type import ClearanceFileTypeViewSet, ClearanceSubFileTypeViewSet
 from apps.clearance.views.clearance_file_document import ClearanceFileCreationDocumentViewSet
 from apps.clearance.views.clearance_operational_status import (
+    ClearanceStatusManageView, ClearanceStatusSwitchView,
     ClearanceStatusCatalogViewSet, ClearanceOperationalStatusEventViewSet,
 )
 from apps.clearance.views.file_transfer import FileTransferViewSet
@@ -26,4 +28,7 @@ router.register("clearance-transfers", FileTransferViewSet, basename="clearance_
 router.register("clearance-file-types", ClearanceFileTypeViewSet, basename="clearance_file_type")
 router.register("clearance-sub-file-types", ClearanceSubFileTypeViewSet, basename="clearance_sub_file_type")
 router.register("clearance-file-creation-documents", ClearanceFileCreationDocumentViewSet, basename="clearance_file_creation_document")
-urlpatterns = router.urls
+urlpatterns = [
+    path("clearance-statuses/", ClearanceStatusManageView.as_view(), name="clearance_statuses_manage"),
+    path("clearance-statuses/switch/", ClearanceStatusSwitchView.as_view(), name="clearance_statuses_switch"),
+] + router.urls

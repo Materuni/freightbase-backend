@@ -7,6 +7,7 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from apps.core.models import StatusModel
+from apps.core.payments import locked_payment, reverse_branch_payments, non_negative_charges
 
 
 def _add_months(source_date, months):
@@ -211,6 +212,7 @@ class Loan(StatusModel):
         self.save()
         return self
 
+    @locked_payment
     def process_payment(self, *, processed_by, branch, payment_method="cash", reference_number="", notes=""):
         """Disburse a fully-approved loan -- real branch debit, matching
         Salary.process_payment()'s pattern. Not ported: a cancel_payment()
@@ -229,7 +231,9 @@ class Loan(StatusModel):
         with transaction.atomic():
             locked_branch = Branch.objects.select_for_update().get(pk=branch.pk)
 
-            debits_branch_cash = payment_method == "cash"
+            # Cash and mobile money come out of the branch till, the same rule as
+            # cash requests and salaries; bank/cheque settle outside it.
+            debits_branch_cash = payment_method in ("cash", "mobile")
             if debits_branch_cash and not locked_branch.has_sufficient_balance(self.currency, amount):
                 available = locked_branch.get_balance_by_currency(self.currency)
                 raise ValueError(
@@ -246,6 +250,7 @@ class Loan(StatusModel):
                 transaction_type="expense" if debits_branch_cash else "external_payment",
                 currency=self.currency,
                 amount=amount,
+                payment_method=payment_method,
                 balance_before=before,
                 balance_after=after,
                 status="Active",
@@ -267,4 +272,24 @@ class Loan(StatusModel):
             self.payment_notes = notes
             self.save()
 
+        return self
+
+    @locked_payment
+    def cancel_payment(self, *, cancelled_by, reason=""):
+        """Undo a disbursement made by mistake: the branch gets the money back
+        (cash/mobile) and the loan returns to approved-but-unpaid. Refused once
+        repayments are recorded -- cancel the salary payments that made them
+        first, so the loan's history stays true."""
+        from django.db import transaction
+        if self.payment_status != "paid":
+            raise ValueError("This loan has not been disbursed.")
+        if self.loan_payments.exists():
+            raise ValueError("Repayments are recorded against this loan. Cancel the salary payments that made them first.")
+        with transaction.atomic():
+            reverse_branch_payments(self, cancelled_by=cancelled_by, reason=reason, label="loan disbursement")
+            self.payment_status = "not_paid"
+            self.paid_by = None
+            self.paid_at = None
+            self.payment_notes = f"Disbursement cancelled: {reason.strip()}"
+            self.save()
         return self

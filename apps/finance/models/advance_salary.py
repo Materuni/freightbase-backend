@@ -2,6 +2,7 @@ from django.db import models
 from django.utils import timezone
 
 from apps.core.models import StatusModel
+from apps.core.payments import locked_payment, reverse_branch_payments
 
 
 class AdvanceSalaryRequest(StatusModel):
@@ -67,15 +68,64 @@ class AdvanceSalaryRequest(StatusModel):
         self.approval_timestamp = timezone.now()
         self.save()
 
-    def mark_as_paid(self, paid_by, branch=None):
+    @locked_payment
+    def mark_as_paid(self, paid_by, branch=None, payment_method=None):
+        """Pay the advance out. Recorded on the branch like every other payout
+        (Thosmamis only flipped the flag, so cash advances left the till with
+        nothing behind them): cash/mobile debit the branch balance under a row
+        lock, bank/cheque are recorded outside the till. A cash or mobile advance
+        needs the branch it is paid from."""
+        from django.contrib.contenttypes.models import ContentType
+        from django.db import transaction
+        from apps.branches.models import Branch, BranchTransaction
+
         if self.approval_status != "approved":
             raise ValueError("Advance must be approved before payment.")
         if self.payment_status == "paid":
             raise ValueError("Advance has already been marked as paid.")
-        self.payment_status = "paid"
-        self.paid_by = paid_by
-        self.paid_at = timezone.now()
-        if branch is not None:
-            self.branch = branch
-        self.save()
+        method = (payment_method or self.payment_method or "bank").lower()
+        till = method in ("cash", "mobile")
+        if till and branch is None:
+            raise ValueError("Choose the branch the cash advance is paid from.")
+
+        with transaction.atomic():
+            if branch is not None:
+                before = after = None
+                if till:
+                    locked = Branch.objects.select_for_update().get(pk=branch.pk)
+                    before = locked.get_balance_by_currency(self.currency)
+                    locked.update_balance(self.currency, self.amount, operation="subtract")
+                    after = locked.get_balance_by_currency(self.currency)
+                    branch = locked
+                BranchTransaction.objects.create(
+                    branch=branch, transaction_type="expense" if till else "external_payment",
+                    currency=self.currency, amount=self.amount, payment_method=method,
+                    balance_before=before, balance_after=after, status="Active", current_status="Approved",
+                    description=f"Salary advance: employee #{self.employee_id}",
+                    source_content_type=ContentType.objects.get_for_model(self), source_object_id=str(self.id),
+                    created_by=paid_by, decided_by=paid_by,
+                )
+                self.branch = branch
+            self.payment_status = "paid"
+            self.payment_method = method
+            self.paid_by = paid_by
+            self.paid_at = timezone.now()
+            self.save()
+        return self
+
+    @locked_payment
+    def cancel_payment(self, *, cancelled_by, reason=""):
+        """Undo an advance paid by mistake. Refused once a salary has deducted
+        it -- cancel that salary payment first."""
+        from django.db import transaction
+        if self.payment_status != "paid":
+            raise ValueError("This advance has not been paid.")
+        if self.is_deducted:
+            raise ValueError("A salary has already deducted this advance. Cancel that salary payment first.")
+        with transaction.atomic():
+            reverse_branch_payments(self, cancelled_by=cancelled_by, reason=reason, label="salary advance")
+            self.payment_status = "not_paid"
+            self.paid_by = None
+            self.paid_at = None
+            self.save()
         return self

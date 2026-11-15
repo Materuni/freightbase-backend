@@ -1,8 +1,9 @@
 from datetime import date
 
-from django.db import IntegrityError, models, transaction
+from django.db import models
 from django.utils import timezone
 from apps.core.models import StatusModel
+from apps.sequences.prefixed import register_prefixed, save_with_number
 
 
 class Invoice(StatusModel):
@@ -49,32 +50,15 @@ class Invoice(StatusModel):
     def __str__(self):
         return self.invoice_number
 
-    @classmethod
-    def _next_invoice_number(cls, year: int) -> str:
-        prefix = f"INV-{year}-"
-        last = cls.objects.filter(invoice_number__startswith=prefix).order_by("-invoice_number").first()
-        seq = int(last.invoice_number.rsplit("-", 1)[-1]) + 1 if last else 1
-        return f"{prefix}{seq:04d}"
-
     def save(self, *args, **kwargs):
-        """Concurrency-safe per-tenant, per-year sequential numbering --
-        same select_for_update-then-allocate technique as
-        ClearanceFile.save()/CashRequest.save(). Deliberately safer than
-        Thosmamis's own generate_invoice_number(), which has no locking at
-        all (see architecture.md)."""
+        """Per-tenant, per-year sequential numbering from the tenant's
+        counter (apps.sequences), which is locked while a number is taken —
+        Thosmamis's own generate_invoice_number() has no locking at all."""
         if not self.invoice_number:
-            year = date.today().year
-            for _ in range(5):
-                try:
-                    with transaction.atomic():
-                        self.__class__.objects.select_for_update().filter(
-                            invoice_number__startswith=f"INV-{year}-"
-                        )[:1]
-                        self.invoice_number = self._next_invoice_number(year)
-                        return super().save(*args, **kwargs)
-                except IntegrityError:
-                    self.invoice_number = ""
-            raise IntegrityError("Could not allocate a unique invoice number after retries.")
+            return save_with_number(
+                self, "invoice_number", key="invoice", code="INV",
+                save=lambda: super(Invoice, self).save(*args, **kwargs),
+            )
         return super().save(*args, **kwargs)
 
     def update_status_from_payments(self):
@@ -103,7 +87,9 @@ class Invoice(StatusModel):
             self.invoice_status = "paid"
         elif self.paid_amount > 0:
             self.invoice_status = "partially_paid"
-        elif self.invoice_status == "paid":
+        elif self.invoice_status in ("paid", "partially_paid"):
+            # Nothing is paid any more (the payments were cancelled): back to
+            # where it stood before any money came in.
             self.invoice_status = "sent" if self.sent_date else "draft"
 
         self.save(update_fields=["paid_amount", "invoice_status", "updated_at"])
@@ -118,10 +104,15 @@ class Invoice(StatusModel):
             raise ValueError("Amount must be positive.")
         if self.invoice_status == "cancelled":
             raise ValueError("Cannot record a payment against a cancelled invoice.")
+        if self.invoice_status == "draft" and not self.sent_date:
+            # Money came in on a draft: the client clearly has the invoice. Issue
+            # it now so it is fixed (financial changes no longer rewrite it) and
+            # nobody has to remember to mark it sent first.
+            self.mark_as_sent(user=user)
 
         payment = Payment.objects.create(
             invoice=self, amount=amount, payment_date=payment_date or date.today(),
-            method=method, reference=reference, notes=notes,
+            method=method, reference=reference, notes=notes, recorded_by=user,
         )
         self.update_status_from_payments()
         return payment
@@ -155,9 +146,15 @@ class Invoice(StatusModel):
         return self
 
     def is_overdue(self):
-        return bool(self.due_date) and timezone.now().date() > self.due_date and self.invoice_status not in ("paid", "cancelled")
+        # Today in the platform's time zone, as the Overdue tab and the
+        # receivables totals count it — not UTC, which is still yesterday
+        # until 03:00 in Dar es Salaam.
+        return bool(self.due_date) and timezone.localdate() > self.due_date and self.invoice_status not in ("paid", "cancelled")
 
     def get_days_overdue(self):
         if self.is_overdue():
-            return (timezone.now().date() - self.due_date).days
+            return (timezone.localdate() - self.due_date).days
         return 0
+
+
+register_prefixed(Invoice, "invoice_number", key="invoice", code="INV", label="Invoices")

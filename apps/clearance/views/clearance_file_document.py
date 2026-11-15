@@ -6,6 +6,7 @@ from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsTenantMember
 from apps.clearance.models import ClearanceFileCreationDocument
 from apps.clearance.permissions import CanActOnClearanceFile
+from apps.clearance.services.transfer_service import TransferService
 from apps.clearance.serializers import ClearanceFileCreationDocumentSerializer
 
 
@@ -30,8 +31,14 @@ class ClearanceFileCreationDocumentViewSet(
         return ClearanceFileCreationDocument.objects.select_related("clearance_file", "uploaded_by")
 
     def _check_can_act_on_file(self, clearance_file):
-        if not CanActOnClearanceFile().has_object_permission(self.request, self, clearance_file):
-            self.permission_denied(self.request)
+        if CanActOnClearanceFile().has_object_permission(self.request, self, clearance_file):
+            return
+        # Creation window: the file's creator, or anyone who may create
+        # clearance files, may attach intake documents before the first transfer.
+        if TransferService.user_may_attach_creation_documents(
+                clearance_file, self.request.user, getattr(self.request, "tenant", None)):
+            return
+        self.permission_denied(self.request)
 
     def perform_create(self, serializer):
         clearance_file = serializer.validated_data["clearance_file"]

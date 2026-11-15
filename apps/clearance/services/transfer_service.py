@@ -303,7 +303,7 @@ class TransferService:
         if transfer.from_user_id and transfer.from_user_id != user.id:
             cls._notify(
                 transfer.from_user,
-                f"{transfer.file.file_number} accepted",
+                f"{transfer.file.file_ref} accepted",
                 f"{user.display_name} accepted the transfer.",
                 transfer.file,
             )
@@ -508,6 +508,7 @@ class TransferService:
             "can_submit_to_hod": can_submit_to_hod,
             "can_update_status": can_update_status,
             "can_edit_file": can_edit_file,
+            "can_edit_financials": cls.user_may_edit_financials(user, tenant),
             "can_update_declaration_refs": can_update_declaration_refs,
             "can_upload_documents": can_upload_documents,
             "pending_transfer_id": pending_transfer_id,
@@ -522,6 +523,7 @@ class TransferService:
             "can_submit_to_hod": False,
             "can_update_status": False,
             "can_edit_file": False,
+            "can_edit_financials": False,
             "can_update_declaration_refs": False,
             "can_upload_documents": False,
             "pending_transfer_id": None,
@@ -642,6 +644,46 @@ class TransferService:
         return cls.user_is_declaration_staff(user, tenant)
 
     @classmethod
+    def user_may_create_clearance_file(cls, user, tenant) -> bool:
+        """Who may open a clearance file. Today any active workspace member
+        (a secretary or front desk can open files), the same as the create
+        endpoint. Kept in one place so tightening it also tightens who may
+        attach a new file's intake documents."""
+        if not user or not user.is_authenticated:
+            return False
+        if getattr(user, "is_platform_admin", False):
+            return True
+        return bool(tenant and Membership.objects.filter(user=user, tenant=tenant, status="active").exists())
+
+    @classmethod
+    def user_may_attach_creation_documents(cls, file, user, tenant) -> bool:
+        """Intake documents. Before the first transfer: the file's creator, or
+        anyone who may create clearance files (Thosmamis: "the creator, before
+        assignment"). After it: whoever may act on the file (holder / HOD / owner),
+        checked by the caller through CanActOnClearanceFile."""
+        if cls.get_last_transfer(file) is not None:
+            return False
+        if file.created_by_id and user and file.created_by_id == getattr(user, "id", None):
+            return True
+        return cls.user_may_create_clearance_file(user, tenant)
+
+    @classmethod
+    def user_may_edit_financials(cls, user, tenant) -> bool:
+        """Record the agreed quote, agency fee, debt note and rate at any stage.
+        Thosmamis parity: Finance and the MD -- here Finance (HOD or staff) and
+        the workspace owner/admin. Not tied to who holds the file."""
+        if not user or not user.is_authenticated:
+            return False
+        if getattr(user, "is_platform_admin", False):
+            return True
+        from apps.clearance.permissions import is_owner_or_admin
+        if is_owner_or_admin(user, tenant):
+            return True
+        if cls.user_is_finance_hod(user, tenant):
+            return True
+        return is_finance_department(user_department(user))
+
+    @classmethod
     def _notify(cls, user, title: str, body: str, file: ClearanceFile):
         if not user:
             return
@@ -665,7 +707,7 @@ class TransferService:
         sender = from_user.display_name if from_user else "System"
         cls._notify(
             to_user,
-            f"{file.file_number} {verb}",
-            f"{sender} {verb.replace('to you', '').strip()} {file.file_number}.".replace("  ", " "),
+            f"{file.file_ref} {verb}",
+            f"{sender} {verb.replace('to you', '').strip()} {file.file_ref}.".replace("  ", " "),
             file,
         )
