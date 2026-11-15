@@ -284,3 +284,24 @@ CORS_ALLOWED_ORIGIN_REGEXES = [
     r"^http://127\.0\.0\.1:\d+$",
 ]
 CORS_ALLOWED_ORIGIN_REGEXES += [r.strip() for r in config("CORS_ORIGIN_REGEXES", default="").split(",") if r.strip()]
+
+
+# Logging: print warnings and errors -- including the traceback of every 500 --
+# to stderr, which `docker compose logs web` shows. Without this Django only
+# mails crashes to ADMINS (none are set), so production errors left no trace.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "plain": {"format": "[{asctime}] {levelname} {name}: {message}", "style": "{"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "plain"},
+    },
+    "root": {"handlers": ["console"], "level": config("LOG_LEVEL", default="WARNING")},
+    "loggers": {
+        # Unhandled request exceptions (500s) with their tracebacks.
+        "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+        "django.security": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+    },
+}
