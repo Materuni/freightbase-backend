@@ -21,7 +21,7 @@ class BranchTransactionViewSet(TenantScopedMixin, mixins.RetrieveModelMixin, mix
     permission_classes = [IsAuthenticated, IsTenantMember]
 
     def get_queryset(self):
-        return BranchTransaction.objects.select_related("branch", "destination_branch", "created_by", "decided_by")
+        return BranchTransaction.objects.select_related("branch", "destination_branch", "created_by", "decided_by", "reverses")
 
     def get_serializer_class(self):
         if self.action == "retrieve":

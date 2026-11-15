@@ -273,9 +273,14 @@ class CashRequest(StatusModel):
         reversed_total = Decimal("0.00")
         with transaction.atomic():
             for original in to_reverse:
+                # Only a cash/mobile payment came out of the branch balance, so
+                # only its reversal puts money back and gets a balance snapshot.
+                before = after = None
                 if original.transaction_type == "expense":
                     locked_branch = Branch.objects.select_for_update().get(pk=original.branch_id)
+                    before = locked_branch.get_balance_by_currency(original.currency)
                     locked_branch.update_balance(original.currency, original.amount, operation="add")
+                    after = locked_branch.get_balance_by_currency(original.currency)
 
                 reversal = BranchTransaction.objects.create(
                     branch_id=original.branch_id,
@@ -283,7 +288,7 @@ class CashRequest(StatusModel):
                     currency=original.currency,
                     amount=original.amount,
                     payment_method=original.payment_method,
-                    is_reversal=True,
+                    is_reversal=True, balance_before=before, balance_after=after,
                     status="Active",
                     current_status="Approved",
                     description=f"Reversed payment for {self.request_number}" + (f" — {reason}" if reason else ""),
@@ -340,9 +345,14 @@ class CashRequest(StatusModel):
         fee = original.fee_amount if original.fee_amount is not None else Decimal("0.00")
 
         with transaction.atomic():
+            # Only a cash/mobile payment came out of the branch balance, so
+            # only its reversal puts money back and gets a balance snapshot.
+            before = after = None
             if original.transaction_type == "expense":
                 locked_branch = Branch.objects.select_for_update().get(pk=original.branch_id)
+                before = locked_branch.get_balance_by_currency(original.currency)
                 locked_branch.update_balance(original.currency, original.amount, operation="add")
+                after = locked_branch.get_balance_by_currency(original.currency)
 
             reversal = BranchTransaction.objects.create(
                 branch_id=original.branch_id,
@@ -350,7 +360,7 @@ class CashRequest(StatusModel):
                 currency=original.currency,
                 amount=original.amount,
                 payment_method=original.payment_method,
-                is_reversal=True,
+                is_reversal=True, balance_before=before, balance_after=after,
                 status="Active",
                 current_status="Approved",
                 description=f"Reversed payment for {self.request_number}" + (f" — {reason}" if reason else ""),

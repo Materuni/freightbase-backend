@@ -196,3 +196,18 @@ A split is a normal payment on its invoice (`receipt`, `receipt_number` on
   description, category, currency, amount_requested, amount_approved,
   amount_paid, payment_status, requested_by, approved_by, approved_at}`; any
   other source as `{kind, label, id, title}`; `null` for a deposit or transfer.
+
+## Branch transactions: what each row did to the balance
+
+- Every row (list and detail) has `balance_effect`: `in`, `out` or `none`.
+  `none` for pending and rejected rows, bank/cheque payments
+  (`external_payment`), and the reversal of a bank/cheque payment — none of
+  those touched the branch balance. Sum `amount` by effect to get money in and
+  out; do not classify by `transaction_type` (a `reversal` is only money in
+  when it undid a cash/mobile payment).
+- Over a branch's whole history, `opening + in − out = balance`. The opening is
+  what a branch held before its first recorded transaction (seeded or set
+  outside the app); it has no transaction, so derive it as `balance − net`.
+- Every row that moved a balance now has `balance_before` / `balance_after`
+  (reversals, bulk-payment charges and fuel-provider payments used to be
+  written without them; migration `0008` backfills the old ones).

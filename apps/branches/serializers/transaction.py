@@ -45,6 +45,11 @@ class BranchTransactionSerializer(serializers.ModelSerializer):
     destination_branch_name = serializers.CharField(source="destination_branch.name", read_only=True, default=None)
     created_by_name = serializers.SerializerMethodField()
     decided_by_name = serializers.SerializerMethodField()
+    balance_effect = serializers.ChoiceField(
+        choices=["in", "out", "none"], read_only=True,
+        help_text="What this row did to the branch balance: in, out, or none (pending, rejected, "
+                  "a bank/cheque payment, or the reversal of one).",
+    )
 
     class Meta:
         model = BranchTransaction
@@ -52,7 +57,7 @@ class BranchTransactionSerializer(serializers.ModelSerializer):
             "id", "branch", "branch_name", "destination_branch", "destination_branch_name",
             "transaction_type", "currency", "amount", "payment_method",
             "status", "current_status", "previous_status",
-            "balance_before", "balance_after", "description",
+            "balance_before", "balance_after", "balance_effect", "description",
             "created_by", "created_by_name", "decided_by", "decided_by_name", "created_at", "updated_at",
         ]
         read_only_fields = fields

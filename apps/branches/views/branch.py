@@ -110,10 +110,6 @@ class BranchViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             "daily_closing_balances": [{"date": d, "closing_balance": v} for d, v in sorted(by_day.items())],
         })
 
-    #: What a transaction does to its branch's balance.
-    MONEY_IN = ("deposit", "transfer_in", "reversal")
-    MONEY_OUT = ("transfer_out", "expense")
-
     @extend_schema(
         summary="Daily closing balances, every branch the user may see",
         description=(
@@ -154,11 +150,11 @@ class BranchViewSet(TenantScopedMixin, viewsets.ModelViewSet):
                 created_at__date__lte=date_to,
             )
             .order_by("created_at")
-            .values_list("branch_id", "currency", "transaction_type", "amount", "balance_after", "created_at")
+            .values_list("branch_id", "currency", "transaction_type", "amount", "balance_before", "balance_after", "created_at")
         )
         closing = {}      # (branch, currency) -> last balance seen
         days = {}         # (branch, day) -> row being built
-        for branch_id, currency, kind, amount, balance_after, created_at in transactions:
+        for branch_id, currency, kind, amount, balance_before, balance_after, created_at in transactions:
             closing[(branch_id, currency)] = balance_after
             day = timezone.localtime(created_at).date()
             if day < date_from:
@@ -166,9 +162,17 @@ class BranchViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             row = days.get((branch_id, day))
             if row is None:
                 row = days[(branch_id, day)] = {"branch_id": branch_id, "date": day, "in": {}, "out": {}}
-            if kind in self.MONEY_IN:
+            # Which way it went: read off the snapshot when both halves are
+            # there, else from the kind — the rule of
+            # BranchTransaction.balance_effect. Every row here has a
+            # snapshot, so a reversal in this loop did put money back.
+            if balance_before is not None:
+                direction = "in" if balance_after > balance_before else "out" if balance_after < balance_before else None
+            else:
+                direction = "in" if kind in ("deposit", "transfer_in", "reversal") else "out" if kind in ("expense", "transfer_out") else None
+            if direction == "in":
                 row["in"][currency] = row["in"].get(currency, zero) + amount
-            elif kind in self.MONEY_OUT:
+            elif direction == "out":
                 row["out"][currency] = row["out"].get(currency, zero) + amount
             # Snapshot of all three currencies as they stand after this
             # transaction; the day's last transaction leaves the closing one.

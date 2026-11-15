@@ -243,3 +243,62 @@ def test_transaction_details_show_the_cash_request_it_paid():
 
         plain = BranchTransaction.objects.create(branch=branch, transaction_type="deposit", currency="TZS", amount=D("1"))
         assert get(BranchTransactionViewSet, "retrieve", finance, tenant, pk=str(plain.id))["source"] is None
+
+
+def test_every_balance_move_keeps_a_snapshot_and_says_which_way_it_went():
+    """The money lines (sum of in − out) and the balance must agree. A
+    reversal puts money back only when the payment it undid came out of the
+    branch; reversing a bank payment changes nothing, and says so."""
+    tenant = make_tenant("t_brp_effect")
+    finance = make_user(tenant, archetype="finance", first="Neema", last="Kweka")
+    with schema_context(tenant.schema_name):
+        branch = Branch.objects.create(name="Dar HQ", branch_code="DAR", balance_tzs=D("1000"))
+        cash = _approved_request(finance, amount="100")
+        cash.process_payment(processed_by=finance, branch=branch, payment_method="cash")
+        cash.cancel_payment(cancelled_by=finance, reason="Paid twice")
+        bank = _approved_request(finance, amount="40")
+        bank.process_payment(processed_by=finance, branch=branch, payment_method="bank")
+        bank.cancel_payment(cancelled_by=finance, reason="Wrong account")
+
+        listed = rows(get(BranchTransactionViewSet, "list", finance, tenant))
+        by = {(r["transaction_type"], r["payment_method"]): r for r in listed}
+        assert by[("expense", "cash")]["balance_effect"] == "out"
+        assert by[("reversal", "cash")]["balance_effect"] == "in"
+        assert D(by[("reversal", "cash")]["balance_before"]) == D("900")
+        assert D(by[("reversal", "cash")]["balance_after"]) == D("1000")
+        assert by[("external_payment", "bank")]["balance_effect"] == "none"
+        assert by[("reversal", "bank")]["balance_effect"] == "none"
+        assert by[("reversal", "bank")]["balance_after"] is None
+
+        net = sum((D(r["amount"]) * {"in": 1, "out": -1, "none": 0}[r["balance_effect"]]) for r in listed)
+        branch.refresh_from_db()
+        assert D("1000") + net == branch.balance_tzs      # opening + net movement = balance
+
+
+def test_the_snapshot_backfill_walks_back_from_todays_balance():
+    import importlib
+
+    from django.apps import apps as django_apps
+
+    backfill = importlib.import_module("apps.branches.migrations.0008_backfill_balance_snapshots").backfill
+    tenant = make_tenant("t_brp_backfill")
+    with schema_context(tenant.schema_name):
+        branch = Branch.objects.create(name="Dar HQ", branch_code="DAR", balance_tzs=D("850"))
+        txn(branch, "deposit", "1000", "1000", days_ago=5, balance_before=D("0"))           # has its snapshot
+        paid = txn(branch, "expense", "200", None, days_ago=4)                                # written without one
+        back = txn(branch, "reversal", "200", None, days_ago=3, is_reversal=True)
+        BranchTransaction.objects.filter(pk=paid.pk).update(reversed_by=back)
+        txn(branch, "external_payment", "75", None, days_ago=2)                               # bank: no move
+        txn(branch, "expense", "150", None, days_ago=1)                                       # e.g. fuel top-up
+        txn(branch, "deposit", "999", None, days_ago=1, status="Pending")                    # not approved
+
+        backfill(django_apps, None)
+
+        got = {r.transaction_type + str(r.amount): (r.balance_before, r.balance_after)
+               for r in BranchTransaction.objects.all()}
+        assert got["deposit1000.00"] == (D("0"), D("1000"))
+        assert got["expense200.00"] == (D("1000"), D("800"))
+        assert got["reversal200.00"] == (D("800"), D("1000"))
+        assert got["external_payment75.00"] == (None, None)
+        assert got["expense150.00"] == (D("1000"), D("850"))
+        assert got["deposit999.00"] == (None, None)

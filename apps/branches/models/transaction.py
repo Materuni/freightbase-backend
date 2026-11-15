@@ -129,6 +129,42 @@ class BranchTransaction(TimeStampedModel):
     def __str__(self):
         return f"{self.branch_id} - {self.transaction_type} - {self.amount} {self.currency}"
 
+    #: What each kind does to its branch's balance once approved. A reversal
+    #: is decided by the payment it undoes (see `balance_effect`); a bank or
+    #: cheque payment (`external_payment`) never touches it.
+    MONEY_IN = ("deposit", "transfer_in")
+    MONEY_OUT = ("expense", "transfer_out")
+
+    @property
+    def balance_effect(self):
+        """"in", "out" or "none": what this row did to the branch balance.
+
+        The rule the money lines and the balance must agree on: balance =
+        opening + every "in" − every "out". A row with a balance snapshot
+        moved it, and the snapshot says which way. Without one (pending,
+        rejected, or older rows written before every move kept a snapshot)
+        the kind decides — and a reversal only put money back when the
+        payment it undid was a cash/mobile `expense`; reversing a bank
+        payment changes nothing, as the payment itself didn't.
+        """
+        if self.status != "Active":
+            return "none"
+        if self.balance_before is not None and self.balance_after is not None:
+            if self.balance_after == self.balance_before:
+                return "none"
+            return "in" if self.balance_after > self.balance_before else "out"
+        if self.transaction_type in self.MONEY_IN:
+            return "in"
+        if self.transaction_type in self.MONEY_OUT:
+            return "out"
+        if self.transaction_type == "reversal":
+            try:
+                undone = self.reverses
+            except BranchTransaction.DoesNotExist:
+                return "none"
+            return "in" if undone.transaction_type == "expense" else "none"
+        return "none"
+
     def save(self, *args, **kwargs):
         if self._state.adding and not self.payment_method:
             self.payment_method = "bank" if self.transaction_type == "external_payment" else "cash"

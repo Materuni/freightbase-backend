@@ -234,3 +234,14 @@ Tests: `test_branch_pages.py` (4), including staff scoping and a cross-tenant ch
 `GET /branch-transactions/<id>/` uses `BranchTransactionDetailSerializer`: principal, fee, and the source (a cash request with its figures and people, like Thosmamis's "Paid request" panel). Not on the list, so no query per row.
 
 Tests: added to `test_branch_pages.py` (method for each of cash / mobile / bank / cheque and its reversal, deposit and transfer method including transfer-in, details of the paid request).
+
+## 2026-11-15 — Balance effect, and a snapshot on every balance move
+
+**Why:** the branch transactions page showed a net that didn't add up to the balances. Two causes: (1) the page counted every `reversal` as money in, but reversing a bank/cheque payment never touched the balance (the payment hadn't either); (2) a branch's opening balance (seeded, or set outside the app) has no transaction, so the net can never include it. Separately, reversals, bulk-payment charges and fuel-provider top-ups/repayments moved the balance without recording `balance_before`/`balance_after`, so the daily closing balance skipped them.
+
+**Built:** `BranchTransaction.balance_effect` (`in` / `out` / `none`), read off the snapshot when there is one, else the type, with a reversal decided by the payment it undid; exposed on the list (`reverses` is select_related, no extra query). Every balance-moving creation site now records its snapshot (cash request reversals ×2, bulk payment charges and their reversal, salary reversal, salary bulk charges and their reversal, fuel provider deposit and credit repayment). `daily_balances` classifies in/out the same way. Migration `0008_backfill_balance_snapshots` fills missing snapshots by walking each branch/currency back from today's balance, re-anchoring on every row that already has one; existing snapshots are never changed.
+
+**Invariant:** over a branch's whole history, opening + Σin − Σout = balance. The frontend shows Opening / In / Out / Net / Balance now on the All tab with no search; filtered views show movement only.
+
+Tests: `test_branch_pages.py` — balance effect and snapshots on cash and bank reversals with the opening + net = balance check; the backfill walk.
+

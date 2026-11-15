@@ -74,15 +74,19 @@ class SalaryBulkPaymentBatch(TimeStampedModel):
 
             if charges > 0:
                 debits_branch_cash = payment_method in ("cash", "mobile")
+                before = after = None
                 if debits_branch_cash:
                     locked_branch = Branch.objects.select_for_update().get(pk=branch.pk)
+                    before = locked_branch.get_balance_by_currency(currency)
                     locked_branch.update_balance(currency, charges, operation="subtract")
+                    after = locked_branch.get_balance_by_currency(currency)
                     txn_type = "expense"
                 else:
                     txn_type = "external_payment"
 
                 BranchTransaction.objects.create(
                     branch=branch, transaction_type=txn_type, currency=currency, amount=charges,
+                    balance_before=before, balance_after=after,
                     payment_method=payment_method,
                     status="Active", current_status="Approved",
                     description=f"Bulk salary payment charges for {len(salaries)} salaries" + (f" - {notes}" if notes else ""),
@@ -117,12 +121,17 @@ class SalaryBulkPaymentBatch(TimeStampedModel):
                     is_reversal=False, reversed_by__isnull=True,
                 ).first()
                 if original:
+                    # Only a cash/mobile payment came out of the branch balance, so
+                    # only its reversal puts money back and gets a balance snapshot.
+                    before = after = None
                     if original.transaction_type == "expense":
                         locked_branch = Branch.objects.select_for_update().get(pk=original.branch_id)
+                        before = locked_branch.get_balance_by_currency(original.currency)
                         locked_branch.update_balance(original.currency, original.amount, operation="add")
+                        after = locked_branch.get_balance_by_currency(original.currency)
                     reversal = BranchTransaction.objects.create(
                         branch_id=original.branch_id, transaction_type="reversal", currency=original.currency,
-                        amount=original.amount, payment_method=original.payment_method, is_reversal=True, status="Active", current_status="Approved",
+                        amount=original.amount, payment_method=original.payment_method, is_reversal=True, balance_before=before, balance_after=after, status="Active", current_status="Approved",
                         description=f"Reversed bulk salary payment charges: {reason or 'Bulk payment cancelled'}",
                         source_content_type=content_type, source_object_id=str(self.id),
                         created_by=cancelled_by, decided_by=cancelled_by,

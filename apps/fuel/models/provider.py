@@ -51,7 +51,9 @@ class FuelProvider(StatusModel):
                 if not locked_branch.has_sufficient_balance(currency, amount):
                     available = locked_branch.get_balance_by_currency(currency)
                     raise ValueError(f"Insufficient branch balance. Required: {currency} {amount}, Available: {currency} {available}")
+                branch_before = locked_branch.get_balance_by_currency(currency)
                 locked_branch.update_balance(currency, amount, operation="subtract")
+                branch_after = locked_branch.get_balance_by_currency(currency)
 
             provider = FuelProvider.objects.select_for_update().get(pk=self.pk)
             before = provider.cached_cash_balance
@@ -68,6 +70,7 @@ class FuelProvider(StatusModel):
             if source_branch is not None:
                 BranchTransaction.objects.create(
                     branch=locked_branch, transaction_type="expense", currency=currency, amount=amount,
+                    balance_before=branch_before, balance_after=branch_after,
                     status="Active", current_status="Approved",
                     description=notes or f"Fuel provider deposit: {provider.name}",
                     source_content_type=ContentType.objects.get_for_model(ledger_entry), source_object_id=str(ledger_entry.id),
@@ -101,7 +104,9 @@ class FuelProvider(StatusModel):
                 if not locked_branch.has_sufficient_balance(currency, amount):
                     available = locked_branch.get_balance_by_currency(currency)
                     raise ValueError(f"Insufficient branch balance. Required: {currency} {amount}, Available: {currency} {available}")
+                branch_before = locked_branch.get_balance_by_currency(currency)
                 locked_branch.update_balance(currency, amount, operation="subtract")
+                branch_after = locked_branch.get_balance_by_currency(currency)
 
             before = provider.cached_amount_owed
             provider.cached_amount_owed = before - amount
@@ -117,6 +122,7 @@ class FuelProvider(StatusModel):
             if source_branch is not None:
                 BranchTransaction.objects.create(
                     branch=locked_branch, transaction_type="expense", currency=currency, amount=amount,
+                    balance_before=branch_before, balance_after=branch_after,
                     status="Active", current_status="Approved",
                     description=notes or f"Credit repayment: {provider.name}",
                     source_content_type=ContentType.objects.get_for_model(ledger_entry), source_object_id=str(ledger_entry.id),
