@@ -84,8 +84,11 @@
           Host: "{{ app_domain }}"
         status_code: [200]
       register: health
-      retries: 40
-      delay: 5
+      # Up to 30 minutes: when many migrations are pending they run tenant by
+      # tenant against the remote database before gunicorn starts. It moves on
+      # as soon as the backend answers.
+      retries: 120
+      delay: 15
       until: health is succeeded
 
     - name: Prune old images
