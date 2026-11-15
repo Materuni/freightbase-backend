@@ -2,6 +2,7 @@
 by that, the Outstanding / Overdue tabs, and what clients owe per currency."""
 import uuid
 from datetime import date, timedelta
+from unittest import mock
 from decimal import Decimal
 
 from django_tenants.utils import schema_context
@@ -143,3 +144,23 @@ def test_another_tenants_invoices_are_not_counted():
     with schema_context(tenant_b.schema_name):
         assert get("receivables", user_b, tenant_b)["by_currency"] == []
         assert rows(get("list", user_b, tenant_b)) == []
+
+
+def test_overdue_follows_the_local_date_not_utc():
+    """At 01:00 in Dar es Salaam it is still yesterday in UTC. An invoice due
+    yesterday (local) is overdue on the list row and on the Overdue tab alike."""
+    from django.utils import timezone as tz
+    from datetime import datetime
+
+    tenant = make_tenant("t_bill_localdate")
+    user = make_user(tenant)
+    local_one_am = tz.make_aware(datetime(2026, 11, 15, 1, 0))      # 22:00 UTC on the 14th
+    with schema_context(tenant.schema_name):
+        client = Client.objects.create(name="Acme")
+        due_yesterday = make_invoice(client, due_date=date(2026, 11, 14))
+        with mock.patch("django.utils.timezone.now", return_value=local_one_am):
+            assert due_yesterday.is_overdue() is True
+            overdue = rows(get("list", user, tenant, {"overdue": "true"}))
+            assert [r["id"] for r in overdue] == [str(due_yesterday.id)]
+            assert overdue[0]["is_overdue"] is True
+

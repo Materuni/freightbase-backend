@@ -141,11 +141,14 @@ class Invoice(StatusModel):
         return self
 
     def is_overdue(self):
-        return bool(self.due_date) and timezone.now().date() > self.due_date and self.invoice_status not in ("paid", "cancelled")
+        # Today in the platform's time zone, as the Overdue tab and the
+        # receivables totals count it — not UTC, which is still yesterday
+        # until 03:00 in Dar es Salaam.
+        return bool(self.due_date) and timezone.localdate() > self.due_date and self.invoice_status not in ("paid", "cancelled")
 
     def get_days_overdue(self):
         if self.is_overdue():
-            return (timezone.now().date() - self.due_date).days
+            return (timezone.localdate() - self.due_date).days
         return 0
 
 
