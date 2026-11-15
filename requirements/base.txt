@@ -7,6 +7,9 @@ django-cors-headers==4.6.0
 django-filter==24.3
 python-decouple==3.8
 celery==5.4.0
+# Pinned with celery: newer kombu (5.6+) requires redis-py >= 6.1, and an
+# unpinned kombu broke the worker and every .delay() (registration 500).
+kombu==5.4.2
 redis==5.2.0
 gunicorn==23.0.0
 whitenoise==6.7.0
