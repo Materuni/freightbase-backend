@@ -657,11 +657,13 @@ class TransferService:
 
     @classmethod
     def user_may_attach_creation_documents(cls, file, user, tenant) -> bool:
-        """Intake documents. Before the first transfer: the file's creator, or
-        anyone who may create clearance files (Thosmamis: "the creator, before
-        assignment"). After it: whoever may act on the file (holder / HOD / owner),
-        checked by the caller through CanActOnClearanceFile."""
-        if cls.get_last_transfer(file) is not None:
+        """Intake documents. Before the file is assigned -- no transfer yet and
+        no assignee -- the file's creator, or anyone who may create clearance
+        files (a secretary or front desk; Thosmamis: "the creator, before
+        assignment"). After it: whoever may act on the file (holder / HOD /
+        owner), checked by the caller through CanActOnClearanceFile."""
+        # A direct assign() makes no transfer, so the assignee closes the window too.
+        if file.assigned_to_id or cls.get_last_transfer(file) is not None:
             return False
         if file.created_by_id and user and file.created_by_id == getattr(user, "id", None):
             return True

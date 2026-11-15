@@ -255,7 +255,9 @@ def test_deleting_payment_recomputes_invoice_status():
         resp = call(PaymentViewSet, {"delete": "destroy"}, finance_user, tenant, pk=payment.id)
         assert resp.status_code == 204
         inv.refresh_from_db()
-        assert inv.invoice_status == "draft"
+        # Money recorded on a draft issued it (the client had the invoice), so
+        # it stays sent -- owing again -- once that payment is removed.
+        assert inv.invoice_status == "sent"
         assert inv.paid_amount == Decimal("0")
 
 

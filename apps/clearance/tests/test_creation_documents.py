@@ -60,13 +60,16 @@ def test_declaration_hod_can_upload_before_assignment():
         assert ClearanceFileCreationDocument.objects.filter(clearance_file=f).count() == 1
 
 
-def test_regular_staff_cannot_upload_before_assignment():
-    tenant = make_tenant("t_clr_doc_staff_denied")
+def test_anyone_who_may_create_files_can_upload_before_assignment():
+    """Intake documents are attached while the file is being opened: anyone who
+    may create clearance files (a secretary, front desk) may add them until the
+    file is assigned. After that only whoever may act on the file."""
+    tenant = make_tenant("t_clr_doc_staff_intake")
     staff = make_user("clr_doc_staff", tenant)
     with schema_context(tenant.schema_name):
         f = make_file()
         resp = upload(staff, tenant, f)
-        assert resp.status_code == 403
+        assert resp.status_code == 201, resp.data
 
 
 def test_holder_can_upload_after_assignment():

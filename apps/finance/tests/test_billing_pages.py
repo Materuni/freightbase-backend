@@ -138,7 +138,8 @@ def test_invoice_tabs_counts_and_money_describe_the_same_invoices():
         assert len(numbers("invoices")) == 5
 
         data = get(ClearanceBillingView, user, tenant, tab="owed")
-        assert data["counts"] == {"to_invoice": 1, "draft": 1, "owed": 3, "overdue": 1, "paid": 1, "invoices": 5}
+        assert data["counts"] == {"to_invoice": 1, "no_financials": 0, "draft": 1, "owed": 3, "overdue": 1, "paid": 1,
+                                  "invoices": 5, "payments": 0}
         usd = data["summary"][0]
         assert D(usd["owed"]) == D("100") + D("70") + D("90")
         assert D(usd["overdue"]) == D("90")
@@ -230,7 +231,8 @@ def test_transport_billing_lists_trips_to_invoice_and_trip_invoices():
         assert refs(data) == [open_trip.reference]
         assert data["results"][0]["kind"] == "trip"
         assert D(data["results"][0]["not_invoiced"]) == D("3000")
-        assert data["counts"] == {"to_invoice": 1, "draft": 0, "owed": 1, "overdue": 1, "paid": 0, "invoices": 1}
+        assert data["counts"] == {"to_invoice": 1, "no_financials": 1, "draft": 0, "owed": 1, "overdue": 1, "paid": 0,
+                                  "invoices": 1, "payments": 0}
 
         overdue = get(TransportBillingView, owner, tenant, tab="overdue")["results"]
         assert [row["invoice_number"] for row in overdue] == [owed.invoice_number]
