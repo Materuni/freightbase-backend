@@ -5,6 +5,7 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from apps.core.models import TimeStampedModel
+from apps.core.payments import non_negative_charges
 
 
 class SalaryBulkPaymentBatch(TimeStampedModel):
@@ -59,7 +60,7 @@ class SalaryBulkPaymentBatch(TimeStampedModel):
             if s.payment_status == "paid":
                 raise ValueError(f"Salary {s.id} has already been paid.")
 
-        charges = Decimal(str(total_charges)) if total_charges else Decimal("0.00")
+        charges = non_negative_charges(total_charges, "Shared charges")
 
         with transaction.atomic():
             batch = cls.objects.create(

@@ -22,7 +22,7 @@ class TripViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     search_fields = ["reference", "origin", "destination"]
 
     def get_queryset(self):
-        qs = Trip.internal.select_related("client", "vehicle", "driver", "fx_rates_updated_by")
+        qs = Trip.internal.select_related("client", "vehicle", "driver", "fx_rates_updated_by").order_by("-created_at")
         if self.action != "list":
             return qs
         # The list shows each trip's trucks: one query for the page, not one

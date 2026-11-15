@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.contrib.contenttypes.models import ContentType
 from django.db import models, transaction
 from apps.core.models import StatusModel
+from apps.core.payments import locked_payment, reverse_branch_payments, non_negative_charges
 
 
 class VehicleFine(StatusModel):
@@ -49,6 +50,7 @@ class VehicleFine(StatusModel):
     def is_pending(self) -> bool:
         return self.fine_status == "pending"
 
+    @locked_payment
     def process_payment(self, *, processed_by, branch, notes=""):
         """Real branch debit -- fines are single lump-sum payments (no
         partial payment tracking in Thosmamis's own model either), matching
@@ -91,4 +93,18 @@ class VehicleFine(StatusModel):
             self.branch = locked_branch
             self.save(update_fields=["payment_status", "fine_status", "payment_date", "branch", "updated_at"])
 
+        return self
+
+    @locked_payment
+    def cancel_payment(self, *, cancelled_by, reason=""):
+        """Undo a fine payment made by mistake; the fine is pending again."""
+        from django.db import transaction
+        if self.payment_status != "paid":
+            raise ValueError("This fine has not been paid.")
+        with transaction.atomic():
+            reverse_branch_payments(self, cancelled_by=cancelled_by, reason=reason, label="vehicle fine payment")
+            self.payment_status = "not_paid"
+            self.fine_status = "pending"
+            self.payment_date = None
+            self.save(update_fields=["payment_status", "fine_status", "payment_date", "updated_at"])
         return self

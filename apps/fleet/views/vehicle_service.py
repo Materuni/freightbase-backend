@@ -9,6 +9,7 @@ from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsOwnerOrHOD, IsTenantMember
 from apps.fleet.models import VehicleService, VehicleInsurance, VehicleFine
 from apps.fleet.serializers import VehicleServiceSerializer
+from apps.branches.exceptions import InsufficientBalance
 
 
 class VehicleServiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
@@ -21,7 +22,7 @@ class VehicleServiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         return VehicleService.internal.select_related("vehicle", "approved_by", "verified_by", "branch", "created_by").prefetch_related("service_types")
 
     def get_permissions(self):
-        if self.action in ("verify", "approve", "reject", "pay"):
+        if self.action in ("verify", "approve", "reject", "pay", "cancel_payment"):
             return [IsAuthenticated(), IsTenantMember(), IsOwnerOrHOD()]
         return super().get_permissions()
 
@@ -67,8 +68,9 @@ class VehicleServiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             service.process_payment(
                 processed_by=request.user, branch=branch,
                 amount=request.data.get("amount"), notes=request.data.get("notes", ""),
+                idempotency_key=request.data.get("idempotency_key") or request.headers.get("Idempotency-Key"),
             )
-        except ValueError as e:
+        except (ValueError, InsufficientBalance) as e:
             return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
         return Response(self.get_serializer(service).data)
 
@@ -106,3 +108,13 @@ class VehicleServiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
                 "pending_count": fines.filter(fine_status="pending").count(),
             },
         })
+
+    @action(detail=True, methods=["post"], url_path="cancel-payment")
+    def cancel_payment(self, request, pk=None):
+        """Reverse every payment on this service (a reason is required)."""
+        service = self.get_object()
+        try:
+            service.cancel_payment(cancelled_by=request.user, reason=request.data.get("reason", ""))
+        except (ValueError, InsufficientBalance) as e:
+            return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(service).data)

@@ -39,6 +39,9 @@ class SettlementLedgerEntry(StatusModel):
     reference_code = models.CharField(max_length=100, blank=True)
     description = models.TextField(blank=True)
     created_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="settlement_ledger_entries")
+    # One per deposit/repayment attempt (apps.core.payments): the same attempt
+    # sent twice finds this entry instead of crediting the provider again.
+    idempotency_key = models.CharField(max_length=64, unique=True, null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["-created_at"]
@@ -46,3 +49,9 @@ class SettlementLedgerEntry(StatusModel):
 
     def __str__(self):
         return f"{self.provider.name} - {self.entry_type} - {self.amount_currency} {self.currency}"
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.idempotency_key is None:
+            from apps.core.payments import take_payment_key
+            self.idempotency_key = take_payment_key()
+        super().save(*args, **kwargs)

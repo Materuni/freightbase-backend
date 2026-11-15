@@ -5,6 +5,7 @@ from apps.finance.views.billing import (
     ClearanceBillingView, ClearanceMakeDraftView, TransportBillingView, TransportMakeDraftView,
 )
 from apps.finance.views.deduction_payment import DeductionPaymentViewSet
+from apps.finance.views.exchange_rate import ExchangeRateSettingView
 from apps.finance.views.fine import FineViewSet
 from apps.finance.views.invoices import InvoiceViewSet
 from apps.finance.views.invoice_line_item import InvoiceLineItemViewSet
@@ -32,6 +33,7 @@ router.register("deduction-payments", DeductionPaymentViewSet, basename="deducti
 router.register("leave-requests", LeaveRequestViewSet, basename="leave-request")
 router.register("payroll-profiles", PayrollProfileViewSet, basename="payroll-profile")
 urlpatterns = router.urls + [
+    path("exchange-rate-settings/", ExchangeRateSettingView.as_view(), name="exchange_rate_settings"),
     path("clearance-billing/", ClearanceBillingView.as_view(), name="clearance_billing"),
     path("clearance-billing/make-draft/", ClearanceMakeDraftView.as_view(), name="clearance_billing_make_draft"),
     path("transport-billing/", TransportBillingView.as_view(), name="transport_billing"),

@@ -2,14 +2,14 @@ from django.conf import settings
 from django.db import models, transaction
 from django.db.models import Max
 
-from apps.core.models import StatusModel
+from apps.core.models import AuditedModel, StatusModel
 from apps.sequences import registry as sequence_registry
 from apps.sequences.services import current_year, next_number
 
 TRIP_SEQUENCE_KEY = "trip"
 
 
-class Trip(StatusModel):
+class Trip(AuditedModel, StatusModel):
     """A transportation trip for a client, assigned to a vehicle/driver."""
     TRIP_STATUS = [("planned", "Planned"), ("in_transit", "In Transit"), ("delivered", "Delivered"),
                    ("returning", "Returning"), ("completed", "Completed"), ("cancelled", "Cancelled")]

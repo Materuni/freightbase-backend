@@ -19,7 +19,7 @@ class FuelOrderViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = FuelOrderSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]
     filter_backends = [DjangoFilterBackend, SearchFilter]
-    filterset_fields = ["order_status", "vehicle", "provider", "trip", "truck_assignment"]
+    filterset_fields = ["order_status", "vehicle", "provider", "trip", "truck_assignment", "clearance_file"]
     search_fields = ["order_number"]
 
     def get_queryset(self):

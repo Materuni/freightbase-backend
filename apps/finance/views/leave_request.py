@@ -9,6 +9,7 @@ from apps.core.permissions import IsFinance, IsOwnerOrHOD, IsTenantMember
 from apps.finance.models import LeaveRequest
 from apps.finance.permissions import is_hod, is_management
 from apps.finance.serializers import LeaveRequestSerializer
+from apps.branches.exceptions import InsufficientBalance
 
 
 class LeaveRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
@@ -42,7 +43,7 @@ class LeaveRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("approve", "reject", "pending_approvals"):
             return [IsAuthenticated(), IsTenantMember(), IsOwnerOrHOD()]
-        if self.action in ("pay", "approved_unpaid"):
+        if self.action in ("pay", "approved_unpaid", "cancel_payment"):
             return [IsAuthenticated(), IsTenantMember(), IsFinance()]
         return super().get_permissions()
 
@@ -103,9 +104,20 @@ class LeaveRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         try:
             leave_request.process_payment(
                 processed_by=request.user, branch=branch,
-                payment_method=request.data.get("payment_method", "bank"),
+                payment_method=request.data.get("payment_method", "cash"),
                 notes=request.data.get("notes", ""),
+                idempotency_key=request.data.get("idempotency_key") or request.headers.get("Idempotency-Key"),
             )
         except ValueError as e:
             return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
         return Response(self.get_serializer(leave_request).data)
+
+    @action(detail=True, methods=["post"], url_path="cancel-payment")
+    def cancel_payment(self, request, pk=None):
+        """Reverse this payout (a reason is required); the branch gets cash/mobile money back."""
+        obj = self.get_object()
+        try:
+            obj.cancel_payment(cancelled_by=request.user, reason=request.data.get("reason", ""))
+        except (ValueError, InsufficientBalance) as e:
+            return Response({"detail": str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(obj).data)

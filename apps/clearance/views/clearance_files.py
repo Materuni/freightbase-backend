@@ -50,7 +50,7 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         ).order_by("-created_at").values("status__name")[:1]
         qs = ClearanceFile.internal.select_related(
             "client", "file_type", "clearance_sub_type", "workflow_type", "current_stage", "assigned_to",
-        ).annotate(latest_clearance_status=Subquery(latest_status))
+        ).annotate(latest_clearance_status=Subquery(latest_status)).order_by("-created_at")
         if self.action == "retrieve":
             qs = qs.prefetch_related(
                 Prefetch(
@@ -145,6 +145,26 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             file_reference_pad=request.data.get("file_reference_pad") if has_pad else None,
             file_reference_tansad=request.data.get("file_reference_tansad") if has_tansad else None,
         )
+        return Response(ClearanceFileDetailSerializer(file, context={"request": request}).data)
+
+    FINANCIAL_FIELDS = ("currency", "quotation_agreed", "agency_fee", "debt_note", "dollar_rate")
+
+    @action(detail=True, methods=["patch"], url_path="financials")
+    def update_financials(self, request, pk=None):
+        """Finance / owner / admin record the file's financial details at any
+        stage (the general edit is Declaration-only, before the first transfer)."""
+        file = self.get_object()
+        if not TransferService.user_may_edit_financials(request.user, request.tenant):
+            return Response({"detail": "Only Finance or a workspace admin can record financials."}, status=403)
+        data = {k: request.data[k] for k in self.FINANCIAL_FIELDS if k in request.data}
+        if not data:
+            return Response({"detail": "Provide at least one of: " + ", ".join(self.FINANCIAL_FIELDS) + "."}, status=400)
+        if data.get("dollar_rate") in ("", None):
+            data["dollar_rate"] = None
+        serializer = ClearanceFileSerializer(file, data=data, partial=True, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        file.refresh_from_db()
         return Response(ClearanceFileDetailSerializer(file, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="status")

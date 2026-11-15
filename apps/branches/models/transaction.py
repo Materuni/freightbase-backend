@@ -37,6 +37,10 @@ class BranchTransaction(TimeStampedModel):
         ("expense", "Expense"),
         ("external_payment", "External Payment"),
         ("reversal", "Reversal"),
+        # Corrections to a branch balance (Thosmamis BranchAdjustment): requested
+        # with a reason, moved only on Finance-HOD approval, like a deposit.
+        ("adjustment_in", "Adjustment Up"),
+        ("adjustment_out", "Adjustment Down"),
     ]
     CURRENCY_CHOICES = [
         ("TZS", "Tanzanian Shilling"),
@@ -110,6 +114,10 @@ class BranchTransaction(TimeStampedModel):
     source_object_id = models.CharField(max_length=64, null=True, blank=True)
     source = GenericForeignKey("source_content_type", "source_object_id")
 
+    # One per payment attempt (apps.core.payments.locked_payment): the same
+    # attempt sent twice finds this row instead of paying again.
+    idempotency_key = models.CharField(max_length=64, unique=True, null=True, blank=True, editable=False)
+
     created_by = models.ForeignKey(
         "accounts.User", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="branch_transactions_created",
@@ -132,8 +140,11 @@ class BranchTransaction(TimeStampedModel):
     #: What each kind does to its branch's balance once approved. A reversal
     #: is decided by the payment it undoes (see `balance_effect`); a bank or
     #: cheque payment (`external_payment`) never touches it.
-    MONEY_IN = ("deposit", "transfer_in")
-    MONEY_OUT = ("expense", "transfer_out")
+    MONEY_IN = ("deposit", "transfer_in", "adjustment_in")
+    MONEY_OUT = ("expense", "transfer_out", "adjustment_out")
+    ADJUSTMENT_TYPES = ("adjustment_in", "adjustment_out")
+    #: Created Pending and decided by the Finance HOD.
+    APPROVABLE_TYPES = ("deposit", "transfer_out", "adjustment_in", "adjustment_out")
 
     @property
     def balance_effect(self):
@@ -166,6 +177,10 @@ class BranchTransaction(TimeStampedModel):
         return "none"
 
     def save(self, *args, **kwargs):
+        if (self._state.adding and not self.is_reversal and self.idempotency_key is None
+                and self.transaction_type in ("expense", "external_payment")):
+            from apps.core.payments import take_payment_key
+            self.idempotency_key = take_payment_key()
         if self._state.adding and not self.payment_method:
             self.payment_method = "bank" if self.transaction_type == "external_payment" else "cash"
         super().save(*args, **kwargs)

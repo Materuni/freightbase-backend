@@ -3,14 +3,14 @@ from datetime import timedelta
 from django.db import models, transaction
 from django.db.models import Max
 from django.utils import timezone
-from apps.core.models import StatusModel
+from apps.core.models import AuditedModel, StatusModel
 from apps.sequences import registry as sequence_registry
 from apps.sequences.services import current_year, next_number
 
 FILE_SEQUENCE_KEY = "clearance_file"
 
 
-class ClearanceFile(StatusModel):
+class ClearanceFile(AuditedModel, StatusModel):
     """A customs clearance job for a client (import/export file). Tenant-scoped."""
     # Pre-Phase-C values, kept only so migration 0003's data step has a fixed
     # code->label mapping to seed ClearanceFileType from. Not used by the
@@ -107,6 +107,11 @@ class ClearanceFile(StatusModel):
         if not self._state.adding:
             return super().save(*args, **kwargs)
         self.file_year = self.file_year or current_year()
+        if self.dollar_rate is None:
+            # Snapshot the workspace default rate. The file keeps this value even
+            # if the default changes later; Finance edits the file's own rate.
+            from apps.finance.models import ExchangeRateSetting
+            self.dollar_rate = ExchangeRateSetting.current_tzs_per_usd()
         with transaction.atomic():
             if not self.file_number:
                 self.file_number = next_number(FILE_SEQUENCE_KEY, self.file_year)

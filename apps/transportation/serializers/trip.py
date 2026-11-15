@@ -16,6 +16,8 @@ class TripSerializer(serializers.ModelSerializer):
     fx_rates_updated_by_name = serializers.CharField(
         source="fx_rates_updated_by.get_full_name", read_only=True, allow_null=True,
     )
+    created_by_name = serializers.CharField(source="created_by.display_name", read_only=True, default=None)
+    updated_by_name = serializers.CharField(source="updated_by.display_name", read_only=True, default=None)
 
     class Meta:
         model = Trip
@@ -24,9 +26,11 @@ class TripSerializer(serializers.ModelSerializer):
                   "actual_return_date", "trip_status", "quotation_amount", "currency", "quotation_mode",
                   "total_quotation", "advance_payment_percentage", "fx_rates", "fx_rates_updated_at",
                   "fx_rates_updated_by", "fx_rates_updated_by_name", "description",
-                  "cancellation_reason", "special_instructions", "status", "created_at", "updated_at"]
+                  "cancellation_reason", "special_instructions",
+                  "created_by", "created_by_name", "updated_by", "updated_by_name",
+                  "status", "created_at", "updated_at"]
         read_only_fields = ["id", "reference", "trip_number", "trip_year", "trip_status", "cancellation_reason", "status",
-                            "fx_rates_updated_at", "fx_rates_updated_by", "created_at", "updated_at"]
+                            "fx_rates_updated_at", "fx_rates_updated_by", "created_by", "updated_by", "created_at", "updated_at"]
 
     @staticmethod
     def _live_assignments(obj):

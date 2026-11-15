@@ -6,6 +6,7 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from apps.core.models import StatusModel
+from apps.core.payments import locked_payment, non_negative_charges
 
 
 class Salary(StatusModel):
@@ -209,11 +210,14 @@ class Salary(StatusModel):
             return
         payment_date = timezone.now().date()
 
-        active_loans = Loan.objects.filter(
+        # Lock the employee's loans and fines: two salaries for the same person
+        # paid at once queue here, and the second sees the first's deductions
+        # in the remaining balance instead of deducting the same instalment twice.
+        active_loans = Loan.objects.select_for_update().filter(
             employee=self.employee, payment_status="paid", final_approval_status="final_approval",
         ).exclude(repayment_status="paid").filter(
             Q(start_date__year__lt=year) | Q(start_date__year=year, start_date__month__lte=month)
-        )
+        ).order_by("pk")
         for loan in active_loans:
             deduction_amount = min(loan.calculate_monthly_payment(), loan.get_remaining_balance())
             if deduction_amount <= 0:
@@ -223,11 +227,11 @@ class Salary(StatusModel):
                 continue
             LoanPayment.objects.create(loan=loan, amount=deduction_amount, payment_date=payment_date, description=description)
 
-        active_fines = Fine.objects.filter(
+        active_fines = Fine.objects.select_for_update().filter(
             employee=self.employee, payment_status__in=("not_paid", "partially_paid"), deduction_status="active",
         ).filter(
             Q(start_date__year__lt=year) | Q(start_date__year=year, start_date__month__lte=month)
-        )
+        ).order_by("pk")
         for fine in active_fines:
             deduction_amount = min(fine.calculate_monthly_payment(), fine.get_remaining_balance())
             if deduction_amount <= 0:
@@ -272,6 +276,7 @@ class Salary(StatusModel):
         self.save(update_fields=["approval_status", "approved_by", "approved_at", "approval_notes", "updated_at"])
         return self
 
+    @locked_payment
     def process_payment(self, *, processed_by, branch, payment_method="bank", transaction_charges=None,
                          reference_number="", notes=""):
         """Real branch debit -- matches VehicleFine.process_payment()'s
@@ -286,9 +291,7 @@ class Salary(StatusModel):
         if self.payment_status == "paid":
             raise ValueError("Salary has already been paid.")
 
-        charges = Decimal("0.00") if payment_method == "cash" else (
-            Decimal(str(transaction_charges)) if transaction_charges is not None else Decimal("0.00")
-        )
+        charges = Decimal("0.00") if payment_method == "cash" else non_negative_charges(transaction_charges)
         total_payment_amount = (self.total_amount or Decimal("0.00")) + charges
 
         with transaction.atomic():
@@ -337,23 +340,28 @@ class Salary(StatusModel):
 
         return self
 
+    @locked_payment
     def cancel_payment(self, cancelled_by, reason=""):
-        """Reverse payment and credit the branch back. Matches Thosmamis's
-        `cancel_payment()` exactly in scope: reverses the branch debit and
-        the matching advances' `is_deducted` flag, but does NOT reverse any
-        LoanPayment/DeductionPayment records already created -- a real
-        asymmetry in Thosmamis's own implementation (loans/fines keep their
-        recorded repayment even if the salary payment that triggered it is
-        cancelled), ported as-is rather than "fixed", since silently
-        reversing a loan repayment record on salary-cancellation is a
-        judgment call this program has no business making unilaterally."""
+        """Reverse payment and credit the branch back, un-mark the matching
+        advances' `is_deducted`, and void the LoanPayment/DeductionPayment
+        records this payment created (2026-11-15: a cancelled salary must not
+        leave the loan or fine showing as repaid)."""
         from apps.branches.models import Branch, BranchTransaction
-        from apps.finance.models import AdvanceSalaryRequest
+        from apps.finance.models import AdvanceSalaryRequest, DeductionPayment, LoanPayment
 
         if self.payment_status != "paid":
             raise ValueError("Salary is not paid, cannot cancel payment.")
 
         with transaction.atomic():
+            # The loan repayments and fine deductions this payment made go with
+            # it: the employee was not paid, so nothing was deducted. Voided
+            # (soft-deleted, kept for audit), and the loan/fine recomputed.
+            # Paying the salary again records them afresh. (Thosmamis kept
+            # them, so a cancelled salary still showed the loan as repaid.)
+            for lp in LoanPayment.objects.filter(description=f"Salary deduction for salary #{self.id}"):
+                lp.void(changed_by=cancelled_by)
+            for dp in DeductionPayment.objects.filter(salary=self):
+                dp.void(changed_by=cancelled_by)
             if self.month and self.year:
                 AdvanceSalaryRequest.objects.filter(
                     employee=self.employee, payment_status="paid", is_deducted=True, approval_status="approved",

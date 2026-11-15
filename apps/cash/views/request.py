@@ -138,6 +138,7 @@ class CashRequestViewSet(TenantScopedMixin, viewsets.ModelViewSet):
             cr.process_payment(
                 processed_by=request.user, branch=branch, payment_method=payment_method,
                 amount=amount, transaction_charges=charges, notes=request.data.get("notes", ""),
+                idempotency_key=request.data.get("idempotency_key") or request.headers.get("Idempotency-Key"),
             )
         except InsufficientBalance as e:
             max_payable = max(e.available - (charges or Decimal("0.00")), Decimal("0.00"))

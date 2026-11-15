@@ -5,6 +5,7 @@ from django.db import models, transaction
 from django.utils import timezone
 from apps.core.models import StatusModel
 from apps.sequences.prefixed import register_prefixed, save_with_number
+from apps.core.payments import locked_payment, non_negative_charges
 
 
 class CashRequest(StatusModel):
@@ -167,6 +168,7 @@ class CashRequest(StatusModel):
             raise ValueError("This request is not pending approval.")
         return self.record_approval_decision(level=level, decided_by=user, status="rejected", notes=notes)
 
+    @locked_payment
     def process_payment(self, *, processed_by, branch, payment_method=None, amount=None, transaction_charges=None, notes=""):
         """Pay this request from `branch`, debiting real money.
 
@@ -196,7 +198,7 @@ class CashRequest(StatusModel):
             raise ValueError(f"Payment amount exceeds remaining balance ({remaining}).")
 
         method = payment_method or self.preferred_payment_method
-        charges = Decimal(str(transaction_charges)) if transaction_charges else Decimal("0.00")
+        charges = non_negative_charges(transaction_charges)
         debits_branch_cash = method in ("cash", "mobile")
         debit_total = pay_amount + charges
 
@@ -244,6 +246,7 @@ class CashRequest(StatusModel):
 
         return self
 
+    @locked_payment
     def cancel_payment(self, *, cancelled_by, reason=""):
         """Reverse every not-yet-reversed expense/external_payment
         transaction this request's payment(s) created, crediting the branch
@@ -319,6 +322,7 @@ class CashRequest(StatusModel):
             transaction_type__in=["expense", "external_payment"],
         ).select_related("branch").order_by("created_at")
 
+    @locked_payment
     def cancel_single_payment(self, *, transaction_id, cancelled_by, reason=""):
         """Reverse one disbursement tranche (Thosmamis cancel with transaction_id)."""
         from apps.branches.models import Branch, BranchTransaction

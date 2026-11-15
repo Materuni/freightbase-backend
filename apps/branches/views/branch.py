@@ -254,6 +254,54 @@ class BranchViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         return Response(BranchTransactionSerializer(transaction).data, status=http_status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"])
+    def adjustments(self, request, pk=None):
+        """Request a correction to this branch's balance (Thosmamis
+        BranchAdjustmentCreateView). Body: currency, direction "up"|"down",
+        amount, reason. Recorded Pending as adjustment_in / adjustment_out and,
+        like a deposit, moves nothing until the Finance HOD approves it. The
+        reason is required: it is the audit trail for why the money changed.
+        Only the Head of Finance, or a cashier authorized on this branch, may
+        request one -- not owners/admins or other staff."""
+        from decimal import Decimal, InvalidOperation
+        from apps.core.permissions import _active_membership
+
+        branch = self.get_object()
+        m = _active_membership(request)
+        head_of_finance = bool(m and m.archetype == "finance")
+        branch_cashier = bool(m and m.archetype == "cashier" and request.user.can_operate_in_branch(branch))
+        if not (getattr(request.user, "is_platform_admin", False) or head_of_finance or branch_cashier):
+            return Response({"detail": "Only the Head of Finance or a cashier authorized on this branch can request a balance adjustment."},
+                            status=http_status.HTTP_403_FORBIDDEN)
+        currency = str(request.data.get("currency") or "").upper()
+        if currency not in ("TZS", "USD", "ZMW"):
+            return Response({"detail": "Choose TZS, USD or ZMW."}, status=http_status.HTTP_400_BAD_REQUEST)
+        direction = str(request.data.get("direction") or "").lower()
+        if direction not in ("up", "down"):
+            return Response({"detail": "Say whether the balance goes up or down."}, status=http_status.HTTP_400_BAD_REQUEST)
+        try:
+            amount = Decimal(str(request.data.get("amount")).replace(",", "")).quantize(Decimal("0.01"))
+        except (InvalidOperation, TypeError, ValueError):
+            return Response({"detail": "Amount must be a number."}, status=http_status.HTTP_400_BAD_REQUEST)
+        if amount <= 0:
+            return Response({"detail": "Amount must be more than zero."}, status=http_status.HTTP_400_BAD_REQUEST)
+        reason = str(request.data.get("reason") or "").strip()
+        if not reason:
+            return Response({"detail": "Give the reason for the adjustment."}, status=http_status.HTTP_400_BAD_REQUEST)
+        held = branch.get_balance_by_currency(currency)
+        if direction == "down" and held < amount:
+            return Response({"detail": f"{branch.name} holds only {currency} {held:,.2f}."},
+                            status=http_status.HTTP_400_BAD_REQUEST)
+
+        transaction = BranchTransaction.objects.create(
+            branch=branch,
+            transaction_type="adjustment_in" if direction == "up" else "adjustment_out",
+            currency=currency, amount=amount, payment_method="cash",
+            description=f"Balance adjustment: {reason}",
+            status="Pending", current_status="Pending Approval", created_by=request.user,
+        )
+        return Response(BranchTransactionSerializer(transaction).data, status=http_status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
     def transfers(self, request, pk=None):
         """Create a Pending transfer request from this branch (the source)
         to another. Doesn't touch either balance yet."""

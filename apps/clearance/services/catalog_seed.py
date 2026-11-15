@@ -125,7 +125,9 @@ def seed_clearance_status_catalog(ClearanceStatusCatalog=None):
         defaults = {"status": "active"}
         if hasattr(ClearanceStatusCatalog, "sort_order"):
             defaults["sort_order"] = index
-        obj, created = ClearanceStatusCatalog.objects.get_or_create(
+        # all_objects: a status switched off on the Manage statuses page stays off
+        # (and is not re-created, which would break the unique name/department pair).
+        obj, created = ClearanceStatusCatalog.all_objects.get_or_create(
             name=name,
             department_type=department_type,
             defaults=defaults,

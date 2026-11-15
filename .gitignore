@@ -13,3 +13,7 @@ venv/
 # scratch/staging artifacts
 *.tar.gz
 _to_delete/
+
+# local dev (start_dev.sh)
+logs/
+dumps/

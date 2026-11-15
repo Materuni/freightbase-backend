@@ -5,6 +5,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models, transaction
 from django.utils import timezone
 from apps.core.models import StatusModel
+from apps.core.payments import locked_payment, non_negative_charges, reverse_branch_payments
 
 
 class VehicleService(StatusModel):
@@ -97,6 +98,7 @@ class VehicleService(StatusModel):
         self.feedback_description = notes
         self.save(update_fields=["approval_status", "feedback_description", "updated_at"])
 
+    @locked_payment
     def process_payment(self, *, processed_by, branch, amount=None, notes=""):
         """Full or partial payment for an approved service — real branch
         debit via select_for_update, matching CashRequest.process_payment()
@@ -145,4 +147,17 @@ class VehicleService(StatusModel):
             self.branch = locked_branch
             self.save(update_fields=["amount_paid", "payment_status", "branch", "updated_at"])
 
+        return self
+
+    @locked_payment
+    def cancel_payment(self, *, cancelled_by, reason=""):
+        """Undo every payment on this service (partial ones included): the
+        branch gets the money back and the service is unpaid again."""
+        if self.payment_status == "not_paid" or Decimal(str(self.amount_paid)) <= 0:
+            raise ValueError("This service has not been paid.")
+        with transaction.atomic():
+            reverse_branch_payments(self, cancelled_by=cancelled_by, reason=reason, label="vehicle service payment")
+            self.amount_paid = Decimal("0.00")
+            self.payment_status = "not_paid"
+            self.save(update_fields=["amount_paid", "payment_status", "updated_at"])
         return self

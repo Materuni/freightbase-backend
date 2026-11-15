@@ -92,6 +92,7 @@ class SalaryViewSet(TenantScopedMixin, viewsets.ModelViewSet):
                 processed_by=request.user, branch=branch,
                 payment_method=request.data.get("payment_method", "bank"),
                 transaction_charges=Decimal(str(charges)) if charges is not None else None,
+                idempotency_key=request.data.get("idempotency_key") or request.headers.get("Idempotency-Key"),
                 reference_number=request.data.get("reference_number", ""),
                 notes=request.data.get("notes", ""),
             )
