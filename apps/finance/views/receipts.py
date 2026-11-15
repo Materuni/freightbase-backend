@@ -49,7 +49,10 @@ class ClientReceiptViewSet(TenantScopedMixin, viewsets.GenericViewSet):
     )
     def list(self, request):
         page = self.paginate_queryset(self.get_queryset())
-        return self.get_paginated_response([receipts.serialize_receipt(r) for r in page])
+        response = self.get_paginated_response([receipts.serialize_receipt(r) for r in page])
+        # The tab's header line: which clients have money not yet on an invoice.
+        response.data["credit"] = receipts.credit_summary(request.query_params)
+        return response
 
     @extend_schema(summary="Get one client receipt", responses={200: dict})
     def retrieve(self, request, pk=None):

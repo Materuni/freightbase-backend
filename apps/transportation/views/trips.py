@@ -163,6 +163,18 @@ class TripViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         return Response(get_trip_financial_summary(trip))
 
 
+    # Invoices are made automatically: a trip's draft follows its quotation.
+    def perform_create(self, serializer):
+        trip = serializer.save()
+        from apps.finance.services.billing import sync_draft_quietly
+        sync_draft_quietly("transport", trip.pk, user=self.request.user)
+
+    def perform_update(self, serializer):
+        trip = serializer.save()
+        from apps.finance.services.billing import sync_draft_quietly
+        sync_draft_quietly("transport", trip.pk, user=self.request.user)
+
+
 class TruckAssignmentViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     serializer_class = TruckAssignmentSerializer
     permission_classes = [IsAuthenticated, IsTenantMember]

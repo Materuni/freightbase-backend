@@ -264,3 +264,61 @@ def test_unknown_tab_is_refused_and_tenants_see_only_their_own():
     with schema_context(tenant_a.schema_name):
         outsider = post(ClearanceMakeDraftView, user_b, tenant_a, {"clearance_file": str(f.id)})
         assert outsider.status_code == 403
+
+
+# ── Thosmamis tabs: No financials, the status filter, bulk actions ──────
+
+from apps.finance.views.billing import ClearanceMakeDraftsView, ClearanceMarkSentView  # noqa: E402
+
+
+def test_no_financials_tab_lists_files_with_nothing_agreed():
+    tenant = make_tenant("t_bill_nofin")
+    finance = make_user(tenant, archetype="finance")
+    with schema_context(tenant.schema_name):
+        client = Client.objects.create(name="Acme")
+        empty = make_file(client, quotation_agreed=D("0"), agency_fee=D("0"))
+        billed = make_file(client)
+        data = get(ClearanceBillingView, finance, tenant, tab="no_financials")
+        assert refs(data) == [empty.file_ref]
+        assert data["results"][0]["stage"] == empty.get_file_status_display()
+        assert data["counts"]["no_financials"] == 1
+        assert billed.file_ref in refs(get(ClearanceBillingView, finance, tenant, tab="to_invoice"))
+
+
+def test_invoices_tab_status_filter_keeps_the_tab_counts():
+    tenant = make_tenant("t_bill_status")
+    finance = make_user(tenant, archetype="finance")
+    with schema_context(tenant.schema_name):
+        client = Client.objects.create(name="Acme")
+        f = make_file(client)
+        unpaid = make_invoice(client, clearance_file=f, invoice_number="INV-U")
+        part = make_invoice(client, clearance_file=f, invoice_number="INV-P", paid_amount=D("40"))
+        draft = make_invoice(client, clearance_file=f, invoice_number="INV-D", invoice_status="draft")
+
+        def numbers(status):
+            data = get(ClearanceBillingView, finance, tenant, tab="invoices", status=status)
+            return {row["invoice_number"] for row in data["results"]}, data["counts"]["invoices"]
+
+        assert numbers("unpaid") == ({unpaid.invoice_number}, 3)
+        assert numbers("part_paid") == ({part.invoice_number}, 3)
+        assert numbers("draft") == ({draft.invoice_number}, 3)
+        assert numbers("owed")[0] == {unpaid.invoice_number, part.invoice_number}
+
+
+def test_bulk_make_drafts_and_mark_sent():
+    tenant = make_tenant("t_bill_bulk")
+    finance = make_user(tenant, archetype="finance")
+    owner = make_user(tenant, role="owner")
+    with schema_context(tenant.schema_name):
+        client = Client.objects.create(name="Acme")
+        a, b = make_file(client), make_file(client)
+        done = post(ClearanceMakeDraftsView, finance, tenant, {"ids": [str(a.id), str(b.id), str(a.id)]})
+        assert done.status_code == 200, done.data
+        assert done.data["made"] == 2 and len(done.data["skipped"]) == 1  # the repeat is skipped
+        drafts = list(Invoice.objects.filter(invoice_status="draft").values_list("id", flat=True))
+        assert len(drafts) == 2
+
+        assert post(ClearanceMarkSentView, finance, tenant, {"invoice_ids": [str(i) for i in drafts]}).status_code == 403
+        sent = post(ClearanceMarkSentView, owner, tenant, {"invoice_ids": [str(i) for i in drafts]})
+        assert sent.status_code == 200 and sent.data["sent"] == 2
+        assert not Invoice.objects.filter(invoice_status="draft").exists()

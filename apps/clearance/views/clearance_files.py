@@ -91,7 +91,11 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
                 {"detail": "Only Declaration office users can edit this file before the first transfer."},
                 status=403,
             )
-        return super().update(request, *args, **kwargs)
+        response = super().update(request, *args, **kwargs)
+        if response.status_code < 300 and any(k in request.data for k in ("quotation_agreed", "agency_fee", "debt_note", "currency", "client")):
+            from apps.finance.services.billing import sync_draft_quietly
+            sync_draft_quietly("clearance", file.pk, user=request.user)
+        return response
 
     @action(detail=True, methods=["post"])
     def start_workflow(self, request, pk=None):
@@ -164,6 +168,9 @@ class ClearanceFileViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         serializer = ClearanceFileSerializer(file, data=data, partial=True, context={"request": request})
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        # Invoices are made automatically: keep the file's draft in step.
+        from apps.finance.services.billing import sync_draft_quietly
+        sync_draft_quietly("clearance", file.pk, user=request.user)
         file.refresh_from_db()
         return Response(ClearanceFileDetailSerializer(file, context={"request": request}).data)
 

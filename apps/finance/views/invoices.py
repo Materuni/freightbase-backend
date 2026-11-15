@@ -12,7 +12,7 @@ from apps.core.mixins import TenantScopedMixin
 from apps.core.permissions import IsFinance, IsOwnerOrHOD, IsTenantMember
 from apps.finance.filters import InvoiceFilter, outstanding_invoices, overdue_invoices
 from apps.finance.models import Invoice
-from apps.finance.serializers import InvoiceSerializer
+from apps.finance.serializers import InvoiceDetailSerializer, InvoiceSerializer
 
 
 class InvoiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
@@ -24,7 +24,11 @@ class InvoiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     search_fields = ["invoice_number", "client__name", "clearance_file__file_ref", "trip__reference"]
 
     def get_queryset(self):
-        return Invoice.internal.select_related("client", "clearance_file", "trip")
+        return Invoice.internal.select_related("client", "clearance_file", "trip", "sent_by", "cancelled_by")
+
+    def get_serializer_class(self):
+        # The invoice's own page gets its lines and payments too.
+        return InvoiceDetailSerializer if self.action == "retrieve" else InvoiceSerializer
 
     def get_permissions(self):
         if self.action in ("send", "cancel"):
@@ -37,13 +41,13 @@ class InvoiceViewSet(TenantScopedMixin, viewsets.ModelViewSet):
     def send(self, request, pk=None):
         invoice = self.get_object()
         invoice.mark_as_sent(user=request.user)
-        return Response(self.get_serializer(invoice).data)
+        return Response(InvoiceDetailSerializer(invoice).data)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         invoice = self.get_object()
         invoice.cancel(user=request.user, reason=request.data.get("reason", ""))
-        return Response(self.get_serializer(invoice).data)
+        return Response(InvoiceDetailSerializer(invoice).data)
 
     @action(detail=True, methods=["post"], url_path="record-payment")
     def record_payment(self, request, pk=None):

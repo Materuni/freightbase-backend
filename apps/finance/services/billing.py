@@ -3,7 +3,8 @@ what clients owe, what is paid.
 
 Tabs (the same on both pages)
   to_invoice  files / trips whose agreed amount is more than their invoices
-              (any state) cover — "Make draft invoice"
+              (any state) cover — "Make draft invoice" ("Not invoiced")
+  no_financials  files / trips with nothing agreed yet: nothing to bill
   draft       invoices made but not sent — "Mark as sent"
   owed        sent and still owed: unpaid, part paid or overdue
   overdue     owed and past the due date
@@ -36,8 +37,12 @@ MONEY = DecimalField(max_digits=14, decimal_places=2)
 
 KINDS = ("clearance", "transport")
 SOURCE_TAB = "to_invoice"
+NO_FINANCIALS_TAB = "no_financials"
+SOURCE_TABS = (SOURCE_TAB, NO_FINANCIALS_TAB)
 INVOICE_TABS = ("draft", "owed", "overdue", "paid", "invoices")
-TABS = (SOURCE_TAB,) + INVOICE_TABS
+TABS = SOURCE_TABS + INVOICE_TABS
+# ?status= on the Invoices tab (Thosmamis' status filter).
+INVOICE_STATUSES = ("draft", "unpaid", "part_paid", "overdue", "paid", "owed")
 
 OWED = F("total_amount") - F("paid_amount")
 
@@ -63,6 +68,18 @@ def in_state(queryset, state):
     elif state == "paid":
         queryset = issued.filter(total_amount__gt=0, paid_amount__gte=F("total_amount"))
     return queryset.order_by("-invoice_date", "-created_at")
+
+
+def with_status(queryset, status):
+    """The Invoices tab's status filter: one payment state, or every owed one."""
+    issued = queryset.exclude(invoice_status="draft")
+    if status == "unpaid":
+        return issued.filter(total_amount__gt=0, paid_amount__lte=0)
+    if status == "part_paid":
+        return issued.filter(paid_amount__gt=0, total_amount__gt=F("paid_amount"))
+    if status in ("draft", "overdue", "paid", "owed"):
+        return in_state(queryset, status)
+    return queryset
 
 
 def invoice_state(invoice, today=None):
@@ -199,14 +216,33 @@ def _invoices(kind, params):
     return qs.select_related("client", "clearance_file", "trip")
 
 
+def _no_financials(kind, params):
+    source = _SOURCES[kind]
+    return source["scope"](params).filter(_agreed__lte=0).order_by(*source["order"])
+
+
 def queryset(kind, tab, params):
     if tab == SOURCE_TAB:
         return _to_invoice(kind, params)
-    return in_state(_invoices(kind, params), tab)
+    if tab == NO_FINANCIALS_TAB:
+        return _no_financials(kind, params)
+    qs = in_state(_invoices(kind, params), tab)
+    if tab == "invoices" and params.get("status") in INVOICE_STATUSES:
+        qs = with_status(qs, params["status"]).order_by("-invoice_date", "-created_at")
+    return qs
 
 
 def counts(kind, params):
-    return {tab: queryset(kind, tab, params).count() for tab in TABS}
+    unfiltered = {k: v for k, v in params.items() if k != "status"}
+    out = {tab: queryset(kind, tab, unfiltered).count() for tab in TABS}
+    try:  # the Payments tab: receipts on this page's invoices (or not yet on any)
+        from apps.finance.services import receipts
+        out["payments"] = receipts.receipt_queryset({
+            "source": kind, **{k: params[k] for k in ("client", "currency", "search") if params.get(k)},
+        }).count()
+    except Exception:  # noqa: BLE001 -- a count must never break the page
+        pass
+    return out
 
 
 def summary(kind, params):
@@ -244,6 +280,8 @@ def _source_row(kind, obj):
         "agreed": str(obj._agreed),
         "invoiced": str(obj._invoiced),
         "not_invoiced": str(remaining),
+        # Where the work stands, for the No financials tab.
+        "stage": obj.get_file_status_display() if kind == "clearance" else obj.get_trip_status_display(),
     }
 
 
@@ -270,7 +308,7 @@ def _invoice_row(kind, invoice, today):
 
 
 def serialize_page(kind, tab, items):
-    if tab == SOURCE_TAB:
+    if tab in SOURCE_TABS:
         return [_source_row(kind, obj) for obj in items]
     today = timezone.localdate()
     return [_invoice_row(kind, invoice, today) for invoice in items]
@@ -312,6 +350,32 @@ def make_draft(kind, source_id, user=None):
         return invoice
 
 
+def make_drafts(kind, source_ids, user=None):
+    """Ticked rows of the Not invoiced tab: one draft each. Returns how many
+    were made and why the others were skipped."""
+    made, skipped = [], []
+    for source_id in source_ids or []:
+        try:
+            made.append(make_draft(kind, source_id, user=user))
+        except (ValueError, TypeError) as exc:
+            skipped.append({"id": str(source_id), "detail": str(exc)})
+    return made, skipped
+
+
+def mark_sent(kind, invoice_ids, user=None):
+    """Ticked drafts of the Invoices tab: mark them sent. Only drafts of this
+    page's kind; anything else is left alone. Returns how many were sent."""
+    fk = _SOURCES[kind]["fk"]
+    sent = 0
+    with transaction.atomic():
+        drafts = (live_invoices().select_for_update()
+                  .filter(pk__in=list(invoice_ids or []), invoice_status="draft", **{f"{fk}__isnull": False}))
+        for invoice in drafts:
+            invoice.mark_as_sent(user=user)
+            sent += 1
+    return sent
+
+
 def _draft_lines(kind, obj, ref, remaining):
     if obj._invoiced > 0:
         return [(f"Balance not yet invoiced — {ref}", remaining)]
@@ -321,3 +385,81 @@ def _draft_lines(kind, obj, ref, remaining):
         return [(f"{label} — file {ref}", amount) for label, amount in parts if amount and amount > 0]
     route = " → ".join(part for part in (obj.origin, obj.destination) if part)
     return [(f"Transport — trip {ref}" + (f" ({route})" if route else ""), remaining)]
+
+
+def open_draft(kind, source_id):
+    """The one draft kept in step with a file / trip: not sent, nothing paid."""
+    fk = _SOURCES[kind]["fk"]
+    return (live_invoices().filter(**{fk: source_id}, invoice_status="draft", paid_amount=0, sent_date__isnull=True)
+            .order_by("-created_at").first())
+
+
+def sync_draft(kind, source_id, user=None):
+    """Keep one draft invoice in step with what is agreed (Thosmamis
+    sync_draft_invoice), so nobody has to make invoices by hand.
+
+    Whatever is agreed beyond invoices already sent or paid sits in one draft.
+    Saving the financials (or the trip's quotation) again rewrites that draft;
+    once it is sent -- or a payment is recorded on it -- it is fixed, and a later
+    increase opens a new draft for the difference only. If nothing is left to
+    bill, an untouched draft is cancelled. Returns the draft or None.
+    """
+    if kind not in KINDS:
+        raise ValueError("Unknown billing page.")
+    source = _SOURCES[kind]
+    fk = source["fk"]
+    with transaction.atomic():
+        model = source["scope"]({"year": "all"}).model
+        if not model.internal.select_for_update().filter(pk=source_id).exists():
+            return None
+        obj = source["scope"]({"year": "all"}).filter(pk=source_id).first()
+        draft = open_draft(kind, source_id)
+        if obj is None:  # cancelled or deleted
+            if draft:
+                draft.cancel(user, "Not needed: the file or trip was cancelled.")
+            return None
+
+        others = live_invoices().filter(**{fk: source_id}, currency=obj.currency)
+        if draft is not None:
+            others = others.exclude(pk=draft.pk)
+        billed = others.aggregate(t=Sum("total_amount"))["t"] or ZERO
+        remaining = (obj._agreed or ZERO) - billed
+        if remaining < CENT:
+            if draft:
+                draft.cancel(user, "Not needed: nothing is left to bill.")
+            return None
+
+        ref = obj.file_ref if kind == "clearance" else obj.reference
+        if draft is None:
+            draft = Invoice.objects.create(
+                client=obj.client, invoice_type=kind, invoice_date=timezone.localdate(), currency=obj.currency,
+                notes="Made automatically from the " + ("file's financial details." if kind == "clearance" else "trip's quotation."),
+                **{fk: obj},
+            )
+        else:
+            changed = []
+            if draft.currency != obj.currency:
+                draft.currency, changed = obj.currency, changed + ["currency"]
+            if draft.client_id != obj.client_id:
+                draft.client, changed = obj.client, changed + ["client"]
+            if changed:
+                draft.save(update_fields=changed + ["updated_at"])
+            for line in draft.line_items.all():
+                line.void(changed_by=user)
+        obj._invoiced = billed  # a later draft is one "balance" line
+        for order, (description, amount) in enumerate(_draft_lines(kind, obj, ref, remaining), start=1):
+            InvoiceLineItem.objects.create(
+                invoice=draft, description=description, quantity=1, unit_price=amount, line_order=order,
+            )
+        draft.refresh_from_db()
+        return draft
+
+
+def sync_draft_quietly(kind, source_id, user=None):
+    """For save hooks: billing must never stop the financials or trip saving."""
+    import logging
+    try:
+        return sync_draft(kind, source_id, user=user)
+    except Exception:  # noqa: BLE001 -- logged, and the page can still make a draft by hand
+        logging.getLogger(__name__).exception("Could not sync the draft invoice for %s %s", kind, source_id)
+        return None

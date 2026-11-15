@@ -268,6 +268,11 @@ for _swagger_origin in (
     if _swagger_origin not in CORS_ALLOWED_ORIGINS:
         CORS_ALLOWED_ORIGINS.append(_swagger_origin)
 CORS_ALLOW_CREDENTIALS = True
+# The default headers plus Idempotency-Key, so a client that sends the key as a
+# header (rather than in the body) is not blocked by the browser's preflight.
+from corsheaders.defaults import default_headers  # noqa: E402
+
+CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key")
 # Tenant frontends live on dynamic subdomains, so a per-origin whitelist can't
 # work — regexes cover <tenant>.<domain>. Extra prod regexes come from the env
 # (comma-separated) so new frontend domains never need a code change.

@@ -320,7 +320,7 @@ class CashRequest(StatusModel):
             source_content_type=content_type,
             source_object_id=str(self.id),
             transaction_type__in=["expense", "external_payment"],
-        ).select_related("branch").order_by("created_at")
+        ).select_related("branch", "created_by").order_by("created_at")
 
     @locked_payment
     def cancel_single_payment(self, *, transaction_id, cancelled_by, reason=""):

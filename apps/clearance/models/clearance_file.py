@@ -53,7 +53,11 @@ class ClearanceFile(AuditedModel, StatusModel):
     currency = models.CharField(max_length=3, choices=CURRENCY, default="TZS")
     priority = models.CharField(max_length=20, choices=PRIORITY, default="standard")
     file_status = models.CharField(max_length=30, choices=FILE_STATUS, default="Opened")
+    # Used as the file's ETA (expected arrival) by the list filter, the
+    # Details card and the PDF report; the API also names it "eta".
     opened_date = models.DateField(null=True, blank=True)
+    # When the vessel actually arrived (Thosmamis vessel_arrived_on), filled in later.
+    vessel_arrived_on = models.DateField(null=True, blank=True)
 
     # Reference/identification fields (Thosmamis's ClearanceFile model, Phase B).
     file_reference_pad = models.CharField(max_length=250, blank=True)

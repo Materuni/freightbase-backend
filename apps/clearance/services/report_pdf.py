@@ -132,6 +132,7 @@ def clearance_certificate_lines(file) -> list[str]:
         f"Workflow status: {file.file_status}",
         f"Clearance status: {latest.status.name if latest else '—'}",
         f"ETA: {file.opened_date or '—'}",
+        f"Vessel arrived: {file.vessel_arrived_on or '—'}",
         "",
         "Description:",
         file.description or "—",

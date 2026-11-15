@@ -104,10 +104,15 @@ class Invoice(StatusModel):
             raise ValueError("Amount must be positive.")
         if self.invoice_status == "cancelled":
             raise ValueError("Cannot record a payment against a cancelled invoice.")
+        if self.invoice_status == "draft" and not self.sent_date:
+            # Money came in on a draft: the client clearly has the invoice. Issue
+            # it now so it is fixed (financial changes no longer rewrite it) and
+            # nobody has to remember to mark it sent first.
+            self.mark_as_sent(user=user)
 
         payment = Payment.objects.create(
             invoice=self, amount=amount, payment_date=payment_date or date.today(),
-            method=method, reference=reference, notes=notes,
+            method=method, reference=reference, notes=notes, recorded_by=user,
         )
         self.update_status_from_payments()
         return payment

@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 from apps.finance.views.advance_salary import AdvanceSalaryRequestViewSet
 from apps.finance.views.billing import (
+    ClearanceMakeDraftsView, ClearanceMarkSentView, TransportMakeDraftsView, TransportMarkSentView,
     ClearanceBillingView, ClearanceMakeDraftView, TransportBillingView, TransportMakeDraftView,
 )
 from apps.finance.views.deduction_payment import DeductionPaymentViewSet
@@ -36,6 +37,10 @@ urlpatterns = router.urls + [
     path("exchange-rate-settings/", ExchangeRateSettingView.as_view(), name="exchange_rate_settings"),
     path("clearance-billing/", ClearanceBillingView.as_view(), name="clearance_billing"),
     path("clearance-billing/make-draft/", ClearanceMakeDraftView.as_view(), name="clearance_billing_make_draft"),
+    path("clearance-billing/make-drafts/", ClearanceMakeDraftsView.as_view(), name="clearance_billing_make_drafts"),
+    path("clearance-billing/mark-sent/", ClearanceMarkSentView.as_view(), name="clearance_billing_mark_sent"),
     path("transport-billing/", TransportBillingView.as_view(), name="transport_billing"),
+    path("transport-billing/make-drafts/", TransportMakeDraftsView.as_view(), name="transport_billing_make_drafts"),
+    path("transport-billing/mark-sent/", TransportMarkSentView.as_view(), name="transport_billing_mark_sent"),
     path("transport-billing/make-draft/", TransportMakeDraftView.as_view(), name="transport_billing_make_draft"),
 ]

@@ -20,7 +20,8 @@ class IsFinanceOrOwnerOrHOD(BasePermission):
 
 
 _LIST_PARAMETERS = [
-    OpenApiParameter("tab", str, description="to_invoice (default) | draft | owed | overdue | paid | invoices"),
+    OpenApiParameter("tab", str, description="to_invoice (default) | no_financials | draft | owed | overdue | paid | invoices"),
+    OpenApiParameter("status", str, description="Invoices tab only: draft | unpaid | part_paid | overdue | paid | owed"),
     OpenApiParameter("year", str, description="The file's / trip's year; defaults to this year; 'all' for every year."),
     OpenApiParameter("client", str), OpenApiParameter("currency", str), OpenApiParameter("search", str),
     OpenApiParameter("from", str, description="Invoice date from (invoice tabs)."),
@@ -66,6 +67,47 @@ class _MakeDraftView(TenantScopedMixin, APIView):
         except (ValueError, TypeError) as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(InvoiceSerializer(invoice).data, status=status.HTTP_201_CREATED)
+
+
+class _MakeDraftsView(TenantScopedMixin, APIView):
+    """Make a draft invoice for each ticked row of the Not invoiced tab."""
+    kind = None
+    permission_classes = [IsAuthenticated, IsTenantMember, IsFinanceOrOwnerOrHOD]
+
+    def post(self, request):
+        ids = request.data.get("ids")
+        if not isinstance(ids, list) or not ids:
+            return Response({"ids": ["Tick at least one row."]}, status=status.HTTP_400_BAD_REQUEST)
+        made, skipped = billing.make_drafts(self.kind, ids, user=request.user)
+        return Response({"made": len(made), "skipped": skipped}, status=status.HTTP_200_OK)
+
+
+class _MarkSentView(TenantScopedMixin, APIView):
+    """Mark the ticked draft invoices as sent (who may send one: Owner/HOD)."""
+    kind = None
+    permission_classes = [IsAuthenticated, IsTenantMember, IsOwnerOrHOD]
+
+    def post(self, request):
+        ids = request.data.get("invoice_ids")
+        if not isinstance(ids, list) or not ids:
+            return Response({"invoice_ids": ["Tick at least one draft."]}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"sent": billing.mark_sent(self.kind, ids, user=request.user)})
+
+
+class ClearanceMakeDraftsView(_MakeDraftsView):
+    kind = "clearance"
+
+
+class TransportMakeDraftsView(_MakeDraftsView):
+    kind = "transport"
+
+
+class ClearanceMarkSentView(_MarkSentView):
+    kind = "clearance"
+
+
+class TransportMarkSentView(_MarkSentView):
+    kind = "transport"
 
 
 class ClearanceBillingView(_BillingListView):

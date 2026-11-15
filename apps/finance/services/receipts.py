@@ -92,9 +92,26 @@ def receipt_queryset(params):
     if search:
         qs = qs.filter(Q(receipt_number__icontains=search) | Q(client__name__icontains=search)
                        | Q(reference__icontains=search))
+    if params.get("method") in _METHODS:
+        qs = qs.filter(payment_method=params["method"])
     if str(params.get("credit") or "").lower() in ("1", "true"):
         qs = qs.filter(cancelled_at__isnull=True, amount__gt=F("_allocated"))
     return qs.order_by("-receipt_date", "-created_at")
+
+
+def credit_summary(params):
+    """Unused client credit behind the Payments tab: per client and currency
+    (never added across currencies), largest first."""
+    rows = {}
+    scoped = {k: v for k, v in params.items() if k in ("source", "client", "currency", "search")}
+    for receipt in receipt_queryset({**scoped, "credit": "true"}):
+        key = (str(receipt.client_id), receipt.currency)
+        left = receipt.amount - receipt._allocated
+        entry = rows.setdefault(key, {"client": key[0], "client_name": receipt.client.name if receipt.client_id else None,
+                                      "currency": receipt.currency, "credit": ZERO})
+        entry["credit"] += left
+    out = sorted(rows.values(), key=lambda r: r["credit"], reverse=True)
+    return [{**r, "credit": str(r["credit"])} for r in out]
 
 
 def _clean_splits(client, currency, allocations):
@@ -143,7 +160,7 @@ def _pay(receipt, invoice, amount, user):
     Payment.objects.create(
         invoice=invoice, receipt=receipt, trip_payment=trip_payment, amount=amount,
         payment_date=receipt.receipt_date, method=receipt.payment_method, reference=receipt.reference,
-        notes=f"Receipt {receipt.receipt_number}",
+        notes=f"Receipt {receipt.receipt_number}", recorded_by=user,
     )
     invoice.update_status_from_payments()
 
