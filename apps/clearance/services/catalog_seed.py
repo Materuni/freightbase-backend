@@ -125,9 +125,11 @@ def seed_clearance_status_catalog(ClearanceStatusCatalog=None):
         defaults = {"status": "active"}
         if hasattr(ClearanceStatusCatalog, "sort_order"):
             defaults["sort_order"] = index
-        # all_objects: a status switched off on the Manage statuses page stays off
-        # (and is not re-created, which would break the unique name/department pair).
-        obj, created = ClearanceStatusCatalog.all_objects.get_or_create(
+        # Every row, switched-off ones too: a status turned off on the Manage
+        # statuses page stays off (and is not re-created, which would break the
+        # unique name/department pair). _base_manager, not all_objects: a data
+        # migration passes the historical model, which has no custom managers.
+        obj, created = ClearanceStatusCatalog._base_manager.get_or_create(
             name=name,
             department_type=department_type,
             defaults=defaults,
