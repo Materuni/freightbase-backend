@@ -95,6 +95,9 @@ def _checkout_row(c):
         "instructions": c.instructions, "failure_reason": c.failure_reason, "provider": c.provider,
         "provider_reference": c.provider_reference, "phone": c.phone, "created_at": c.created_at, "paid_at": c.paid_at,
         "paid_until": c.payment.period_end if c.payment_id else None,
+        "period_start": c.payment.period_start if c.payment_id else None,
+        "receipt": (c.payment.reference or c.provider_reference) if c.payment_id else "",
+        "expires_at": c.expires_at, "network": (c.provider_data or {}).get("network", ""),
     }
 
 
@@ -120,6 +123,20 @@ class CheckoutsView(APIView):
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(_checkout_row(checkout), status=status.HTTP_201_CREATED)
+
+
+class CheckoutQuoteView(APIView):
+    """What a payment would cover, before paying (checkout page summary)."""
+    permission_classes = [IsAuthenticated, IsTenantMember]
+
+    @extend_schema(tags=[TAG_AUTH_TENANT], summary="Quote an online payment", responses={200: dict})
+    def get(self, request):
+        from apps.billing.services.payments import quote
+        try:
+            data = quote(request.tenant, request.query_params.get("plan") or "", request.query_params.get("months") or 1)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(data)
 
 
 class CheckoutDetailView(APIView):

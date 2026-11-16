@@ -48,7 +48,7 @@ class Checkout(TimeStampedModel):
     @property
     def return_url(self) -> str:
         """Where a provider should send the payer back to (Billing polls from there)."""
-        return f"{self.return_base}/billing?checkout={self.pk}"
+        return f"{self.return_base}/billing/checkout?checkout={self.pk}"
 
     def __str__(self):
         return f"Checkout {self.provider}:{self.provider_reference or self.pk} {self.status}"

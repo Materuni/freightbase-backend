@@ -193,3 +193,17 @@ def test_limited_workspace_is_read_only_except_billing_and_sign_in():
     assert call("post", "/api/v1/auth/login/") == 200
     Subscription.objects.filter(tenant=tenant).update(status="past_due")
     assert call("post", "/api/v1/clearance/files/") == 200
+
+
+def test_quote_matches_what_payment_will_do():
+    growth, starter = plan("growth", "150000"), plan("starter", "50000")
+    end = timezone.now() + timedelta(days=10)
+    tenant = workspace("active", on=growth, period_end=end)
+    q = payments.quote(tenant, "starter", 3)
+    assert q["amount"] == "150000.00" and q["plan_change"] == "scheduled" and q["extends_current_period"] is True
+    assert q["period_start"] == timezone.localtime(end).date().isoformat()
+    assert payments.quote(tenant, "growth", 1)["plan_change"] == "same"
+    trial = workspace("trialing", on=starter)
+    assert payments.quote(trial, "growth", 1)["plan_change"] == "now"
+    with pytest.raises(ValueError):
+        payments.quote(trial, "growth", 2)

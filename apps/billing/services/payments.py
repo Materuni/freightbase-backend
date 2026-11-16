@@ -91,6 +91,52 @@ def notify_billing_admins(tenant, title, body, level="info", kind="billing"):
         pass
 
 
+def _period(sub, months, paid_on):
+    """(start, end, running, current_end) for `months` paid on `paid_on`."""
+    running = bool(sub.status == "active" and sub.current_period_end and sub.current_period_end > _aware(paid_on))
+    current_end = timezone.localtime(sub.current_period_end).date() if running else None
+    start = current_end if current_end and current_end >= paid_on else paid_on
+    return start, add_months(start, months), running, current_end
+
+
+def quote(tenant, plan_code: str, months) -> dict:
+    """What paying for `plan` × `months` today would do -- shown on the
+    checkout page before anyone pays, using the same rules as apply_payment."""
+    from apps.billing.models import PlanEntitlement
+    plan = Plan.objects.filter(code=plan_code).first()
+    if plan is None:
+        raise ValueError("Choose a plan.")
+    try:
+        months = int(months)
+    except (TypeError, ValueError):
+        months = 0
+    if months not in CHECKOUT_MONTHS:
+        raise ValueError("Pay for 1, 3, 6 or 12 months.")
+    sub = Subscription.objects.select_related("plan").filter(tenant=tenant).first()
+    if sub is None:
+        raise ValueError("This workspace has no subscription yet.")
+    today = timezone.localdate()
+    start, end, running, current_end = _period(sub, months, today)
+    if plan.pk == sub.plan_id:
+        effect, effect_on = "same", None
+    elif running and plan.monthly_price < sub.plan.monthly_price:
+        effect, effect_on = "scheduled", current_end
+    else:
+        effect, effect_on = "now", today
+    features = list(PlanEntitlement.objects.filter(plan=plan, enabled_by_default=True)
+                    .values_list("entitlement__name", flat=True).order_by("entitlement__name"))
+    return {
+        "plan": {"code": plan.code, "name": plan.name, "description": plan.description, "user_cap": plan.user_cap,
+                 "monthly_price": str(plan.monthly_price), "currency": plan.currency, "features": features},
+        "current_plan": {"code": sub.plan.code, "name": sub.plan.name},
+        "months": months, "amount": str(plan.monthly_price * months), "currency": plan.currency,
+        "period_start": start.isoformat(), "period_end": end.isoformat(),
+        "extends_current_period": running, "plan_change": effect,
+        "plan_change_on": effect_on.isoformat() if effect_on else None,
+        "month_options": list(CHECKOUT_MONTHS),
+    }
+
+
 # ── the one way money is credited ────────────────────────────────────
 
 @transaction.atomic
@@ -114,10 +160,7 @@ def apply_payment(tenant, *, amount, currency="TZS", method="bank_transfer", mon
     if sub is None:
         raise ValueError("This workspace has no subscription yet.")
 
-    running = sub.status == "active" and sub.current_period_end and sub.current_period_end > _aware(paid_on)
-    current_end = timezone.localtime(sub.current_period_end).date() if running else None
-    start = current_end if current_end and current_end >= paid_on else paid_on
-    end = add_months(start, months)
+    start, end, running, current_end = _period(sub, months, paid_on)
 
     plan_note = ""
     if plan is not None and plan.pk != sub.plan_id:
