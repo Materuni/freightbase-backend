@@ -73,3 +73,34 @@ class PlatformPayment(TimeStampedModel):
 
     def __str__(self):
         return f"{self.tenant_id} {self.currency} {self.amount} on {self.paid_on}"
+
+
+class PlatformInvite(TimeStampedModel):
+    """An invitation to join the console team with a role. The email carries
+    a link (token) and a 6-digit code; only their hashes are stored, so a
+    leaked database row can't be used to accept. One live invite per email."""
+
+    email = models.EmailField(db_index=True)
+    name = models.CharField(max_length=150, blank=True)
+    role = models.CharField(max_length=20)
+    token_hash = models.CharField(max_length=64, unique=True)
+    code_hash = models.CharField(max_length=64)
+    invited_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,
+                                   related_name="platform_invites_sent")
+    expires_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    accepted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="platform_invites_accepted")
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0, help_text="Wrong codes entered")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def is_open(self) -> bool:
+        from django.utils import timezone
+        return not self.accepted_at and not self.revoked_at and self.expires_at > timezone.now() and self.attempts < 5
+
+    def __str__(self):
+        return f"Invite {self.email} as {self.role}"

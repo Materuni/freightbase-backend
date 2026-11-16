@@ -35,6 +35,7 @@ SCHEMA_API_MODULES = (
     "apps.sequences.urls",
     "apps.billing.urls_public",
     "apps.billing.urls",
+    "apps.console.urls",
 )
 
 _public_auth_names = {
@@ -70,4 +71,5 @@ urlpatterns = [
     path("api/v1/", include("apps.sequences.urls")),
     path("api/v1/", include("apps.billing.urls_public")),
     path("api/v1/billing/", include("apps.billing.urls")),
+    path("api/v1/console/", include("apps.console.urls")),
 ]

@@ -8,6 +8,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 SECRET_KEY = config("SECRET_KEY", default="dev-insecure-change-me-at-least-32-bytes")
 DEBUG = config("DEBUG", default=False, cast=bool)
 BASE_DOMAIN = config("BASE_DOMAIN", default="localhost")
+# Web addresses put into emailed links (invites, password resets). The API
+# lives on api.<site>, so the site and the console default to that site.
+_SITE_DOMAIN = BASE_DOMAIN[4:] if BASE_DOMAIN.startswith("api.") else BASE_DOMAIN
+_LOCAL_SITE = _SITE_DOMAIN in ("localhost", "127.0.0.1")
+APP_SITE_URL = config("APP_SITE_URL", default="http://localhost:3000" if _LOCAL_SITE else f"https://{_SITE_DOMAIN}")
+CONSOLE_URL = config("CONSOLE_URL", default="http://console.localhost:3000" if _LOCAL_SITE else f"https://console.{_SITE_DOMAIN}")
 # Leading-dot entries match every subdomain (Django host-matching), so each
 # tenant's <schema>.<BASE_DOMAIN> is accepted.
 ALLOWED_HOSTS = [h.strip() for h in config("ALLOWED_HOSTS", default="localhost,127.0.0.1").split(",") if h.strip()]

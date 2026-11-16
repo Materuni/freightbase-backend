@@ -13,6 +13,7 @@ from apps.billing.services import change_plan as billing_change_plan
 from apps.billing.services import record_payment as billing_record_payment
 from apps.console.models import PlatformAuditLog, PlatformPayment
 from apps.console.permissions import role_of
+from apps.core.models import StatusModel
 
 
 def log(actor, action, summary, tenant=None, **details):
@@ -117,7 +118,7 @@ def record_payment(actor, tenant, *, amount, currency="TZS", method="bank_transf
         period_end=timezone.make_aware(datetime.combine(end, time.min)),
     )
     if tenant.status != "active":
-        tenant.activate(changed_by=actor)
+        StatusModel.activate(tenant, changed_by=actor)  # see set_suspended
     log(actor, "record_payment", f"Payment {payment.currency} {payment.amount:,.2f} recorded ({months} month{'s' if months != 1 else ''})",
         tenant, payment=str(payment.id), amount=str(payment.amount), currency=payment.currency, method=method,
         reference=payment.reference, period_start=start.isoformat(), period_end=end.isoformat())
@@ -138,7 +139,9 @@ def set_suspended(actor, tenant, suspended: bool, reason: str = ""):
     else:
         if tenant.status == "active":
             raise ValueError("The workspace is already active.")
-        tenant.activate(changed_by=actor)
+        # Not tenant.activate(): TenantMixin.activate() switches the DB
+        # connection to the workspace's schema and shadows StatusModel's.
+        StatusModel.activate(tenant, changed_by=actor)
         log(actor, "reactivate", "Workspace reactivated", tenant, reason=(reason or "").strip())
     return tenant
 
@@ -177,3 +180,151 @@ def set_feature(actor, tenant, entitlement_code: str, enabled, note: str = ""):
     log(actor, "feature_on" if enabled else "feature_off",
         f"{entitlement.name} turned {'on' if enabled else 'off'}", tenant, feature=entitlement.code, note=note)
     return override
+
+
+# ── Phase 2: plans, trial length, users ─────────────────────────────────
+
+PLAN_FIELDS = ("name", "description", "monthly_price", "currency", "user_cap", "is_featured", "sort_order")
+
+
+def _clean_plan(data, partial):
+    from django.utils.text import slugify as _slug
+    out = {}
+    if "name" in data or not partial:
+        name = (data.get("name") or "").strip()
+        if not name:
+            raise ValueError("Give the plan a name.")
+        out["name"] = name[:100]
+    if "description" in data:
+        out["description"] = (data.get("description") or "").strip()[:255]
+    if "monthly_price" in data or not partial:
+        price = Decimal(str(data.get("monthly_price") or "0").replace(",", "")).quantize(Decimal("0.01"))
+        if price < 0:
+            raise ValueError("The price can't be negative.")
+        out["monthly_price"] = price
+    if "currency" in data:
+        out["currency"] = (data.get("currency") or "TZS").upper()[:3]
+    if "user_cap" in data:
+        cap = data.get("user_cap")
+        cap = None if cap in (None, "", "unlimited") else int(cap)
+        if cap is not None and cap < 1:
+            raise ValueError("The user limit must be at least 1, or unlimited.")
+        out["user_cap"] = cap
+    if "is_featured" in data:
+        out["is_featured"] = bool(data.get("is_featured"))
+    if "sort_order" in data:
+        out["sort_order"] = max(0, int(data.get("sort_order") or 0))
+    if not partial:
+        code = _slug(data.get("code") or out["name"])[:30]
+        if not code:
+            raise ValueError("Give the plan a code.")
+        if Plan.all_objects.filter(code=code).exists():
+            raise ValueError(f"A plan with the code “{code}” already exists.")
+        out["code"] = code
+    return out
+
+
+@transaction.atomic
+def save_plan(actor, data, code=None):
+    try:
+        values = _clean_plan(data, partial=code is not None)
+    except (InvalidOperation, TypeError) as exc:
+        raise ValueError("Check the price and the user limit.") from exc
+    manager = Plan.all_objects
+    if code is None:
+        plan = Plan.objects.create(**values)
+        log(actor, "plan_created", f"Plan {plan.name} created", plan=plan.code, values={k: str(v) for k, v in values.items()})
+        return plan
+    plan = manager.select_for_update().filter(code=code).first()
+    if plan is None:
+        raise ValueError("Unknown plan.")
+    changes = {k: [str(getattr(plan, k)), str(v)] for k, v in values.items() if getattr(plan, k) != v}
+    for k, v in values.items():
+        setattr(plan, k, v)
+    plan.save()
+    if changes:
+        log(actor, "plan_updated", f"Plan {plan.name} updated", plan=plan.code, changes=changes)
+    return plan
+
+
+@transaction.atomic
+def set_plan_status(actor, code, active: bool):
+    manager = Plan.all_objects
+    plan = manager.select_for_update().filter(code=code).first()
+    if plan is None:
+        raise ValueError("Unknown plan.")
+    if not active and Subscription.objects.filter(plan=plan).exclude(status="cancelled").exists():
+        raise ValueError("Workspaces are still on this plan. Move them to another plan first.")
+    plan.activate(changed_by=actor) if active else plan.archive(changed_by=actor)
+    log(actor, "plan_restored" if active else "plan_archived", f"Plan {plan.name} {'restored' if active else 'archived'}", plan=plan.code)
+    return plan
+
+
+@transaction.atomic
+def set_plan_feature(actor, code, feature_code, enabled: bool):
+    from apps.billing.models import Entitlement, PlanEntitlement
+    manager = Plan.all_objects
+    plan = manager.filter(code=code).first()
+    feature = Entitlement.objects.filter(code=feature_code).first()
+    if plan is None or feature is None:
+        raise ValueError("Unknown plan or feature.")
+    PlanEntitlement.objects.update_or_create(plan=plan, entitlement=feature, defaults={"enabled_by_default": bool(enabled)})
+    log(actor, "plan_feature", f"{plan.name}: {feature.name} {'included' if enabled else 'not included'}",
+        plan=plan.code, feature=feature.code, enabled=bool(enabled))
+
+
+def set_trial_days(actor, days):
+    from apps.billing.models import PlatformConfiguration
+    days = int(days)
+    if not 1 <= days <= 90:
+        raise ValueError("A trial lasts 1 to 90 days.")
+    config = PlatformConfiguration.get_solo()
+    before = config.trial_duration_days
+    config.trial_duration_days = days
+    config.save(update_fields=["trial_duration_days", "updated_at"])
+    log(actor, "trial_length", f"New workspaces' trial: {before} → {days} days", before=before, after=days)
+    return config
+
+
+def set_user_active(actor, user, active: bool, reason=""):
+    if user.pk == actor.pk:
+        raise ValueError("You can't deactivate yourself.")
+    if user.platform_role == "founder" and not active:
+        raise ValueError("Remove this person's founder role from the Team page first.")
+    if not active and not (reason or "").strip():
+        raise ValueError("Give the reason for deactivating this person.")
+    if user.is_active == active:
+        raise ValueError("Already " + ("active." if active else "deactivated."))
+    user.is_active = active
+    user.save(update_fields=["is_active"])
+    if not active:
+        # End their sessions now: blacklist every refresh token they hold.
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+        for t in OutstandingToken.objects.filter(user=user):
+            BlacklistedToken.objects.get_or_create(token=t)
+    log(actor, "user_reactivated" if active else "user_deactivated",
+        f"{user.email} {'reactivated' if active else 'deactivated'}", email=user.email, reason=(reason or "").strip())
+
+
+def password_reset_link(actor, user):
+    """A reset link for the person (emailed when email is set up) -- shown to
+    the console user too, so support can pass it on over the phone or chat."""
+    from django.conf import settings
+    from django.contrib.auth.tokens import PasswordResetTokenGenerator
+    from django.utils.encoding import force_bytes
+    from django.utils.http import urlsafe_base64_encode
+    from apps.integrations.email.dispatcher import send_email
+
+    if not user.is_active:
+        raise ValueError("Reactivate this person first.")
+    uid = urlsafe_base64_encode(force_bytes(user.pk))
+    token = PasswordResetTokenGenerator().make_token(user)
+    link = f"{settings.APP_SITE_URL}/reset-password?uid={uid}&token={token}"
+    try:
+        delivery = send_email(user.email, "Reset your Shehena password",
+                              f'<p>Set a new password for your Shehena account:</p><p><a href="{link}">Reset password</a></p>',
+                              f"Set a new password for your Shehena account: {link}")
+    except Exception:  # noqa: BLE001
+        delivery = "email-failed"
+    log(actor, "password_reset_link", f"Password reset link made for {user.email}", email=user.email, delivery=delivery)
+    return link, delivery

@@ -21,6 +21,11 @@ CAPABILITIES = {
     "suspend": {"founder", "finance"},
     "rebuild_schema": {"founder", "support"},
     "view_activity": {"founder"},
+    # Phase 2
+    "manage_plans": {"founder"},
+    "view_users": {"founder", "support"},
+    "manage_users": {"founder", "support"},
+    "manage_team": {"founder"},
 }
 
 

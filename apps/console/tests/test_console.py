@@ -110,7 +110,8 @@ def test_extend_trial_suspend_and_reactivate():
                 pk=tenant.id, action="suspend").status_code == 200
     tenant.refresh_from_db()
     assert tenant.status == "suspended"
-    assert call(views.WorkspaceActionView, founder, "post", {}, pk=tenant.id, action="reactivate").status_code == 200
+    r = call(views.WorkspaceActionView, founder, "post", {}, pk=tenant.id, action="reactivate")
+    assert r.status_code == 200, r.data
     tenant.refresh_from_db()
     assert tenant.status == "active"
     assert list(PlatformAuditLog.objects.filter(tenant=tenant).values_list("action", flat=True).order_by("created_at")) == [

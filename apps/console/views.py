@@ -36,7 +36,7 @@ def _me(user):
 
 
 def _workspaces():
-    return (Tenant.objects.exclude(schema_name="public")
+    return (Tenant.all_objects.exclude(schema_name="public").exclude(status="deleted")
             .select_related("subscription__plan")
             .prefetch_related("domains")
             .annotate(users=Count("memberships", filter=Q(memberships__status="active"), distinct=True),
@@ -119,7 +119,7 @@ class OverviewView(ConsoleView):
         now = timezone.now()
         today = timezone.localdate()
         show_money = can(request.user, "view_money")
-        tenants = Tenant.objects.exclude(schema_name="public")
+        tenants = Tenant.all_objects.exclude(schema_name="public").exclude(status="deleted")
         subs = Subscription.objects.exclude(tenant__schema_name="public").select_related("plan", "tenant")
 
         by_status = dict(subs.values_list("status").annotate(n=Count("id")).values_list("status", "n"))
@@ -282,7 +282,7 @@ class WorkspaceActionView(ConsoleView):
         if capability is None:
             return Response({"detail": "Unknown action."}, status=status.HTTP_404_NOT_FOUND)
         requires(capability)(request.user)
-        tenant = get_object_or_404(Tenant.objects.exclude(schema_name="public"), pk=pk)
+        tenant = get_object_or_404(Tenant.all_objects.exclude(schema_name="public").exclude(status="deleted"), pk=pk)
         d = request.data
         try:
             if action == "extend-trial":
@@ -365,3 +365,252 @@ class ActivityView(ConsoleView):
         paginator = StandardPageNumberPagination()
         page = paginator.paginate_queryset(qs, request, view=self)
         return paginator.get_paginated_response([_activity_row(a) for a in page])
+
+
+# ── phase 2: plans & trial length ──────────────────────────────────────
+
+def _plan_row(p, show_money, features=None):
+    row = {"code": p.code, "name": p.name, "description": p.description, "user_cap": p.user_cap,
+           "is_featured": p.is_featured, "sort_order": p.sort_order, "status": p.status,
+           "workspaces": Subscription.objects.filter(plan=p).exclude(status="cancelled")
+                                             .exclude(tenant__schema_name="public").count()}
+    if show_money:
+        row.update(monthly_price=str(p.monthly_price), currency=p.currency)
+    if features is not None:
+        row["features"] = features
+    return row
+
+
+def _plan_features(plan, all_features):
+    on = dict(PlanEntitlement.objects.filter(plan=plan).values_list("entitlement__code", "enabled_by_default"))
+    return [{"code": f.code, "name": f.name, "included": bool(on.get(f.code, False))} for f in all_features]
+
+
+class PlanManageView(ConsoleView):
+    """GET full plan list (with archived + features) for manage_plans; POST creates."""
+    capability = "manage_plans"
+
+    def get(self, request):
+        from apps.billing.models import PlatformConfiguration
+        features = list(Entitlement.objects.all().order_by("name"))
+        plans = Plan.all_objects.exclude(status="deleted").order_by("sort_order", "monthly_price")
+        return Response({
+            "plans": [_plan_row(p, True, _plan_features(p, features)) for p in plans],
+            "trial_duration_days": PlatformConfiguration.get_solo().trial_duration_days,
+        })
+
+    def post(self, request):
+        try:
+            plan = services.save_plan(request.user, request.data)
+        except (ValueError, TypeError) as exc:
+            return _bad(exc)
+        return Response(_plan_row(plan, True), status=status.HTTP_201_CREATED)
+
+
+class PlanEditView(ConsoleView):
+    capability = "manage_plans"
+
+    def patch(self, request, code):
+        try:
+            plan = services.save_plan(request.user, request.data, code=code)
+        except (ValueError, TypeError) as exc:
+            return _bad(exc)
+        return Response(_plan_row(plan, True))
+
+    def post(self, request, code, action):
+        d = request.data
+        try:
+            if action == "archive":
+                services.set_plan_status(request.user, code, False)
+            elif action == "restore":
+                services.set_plan_status(request.user, code, True)
+            elif action == "features":
+                services.set_plan_feature(request.user, code, d.get("code") or "", bool(d.get("included")))
+            else:
+                return Response({"detail": "Unknown action."}, status=status.HTTP_404_NOT_FOUND)
+        except (ValueError, TypeError) as exc:
+            return _bad(exc)
+        return Response({"ok": True})
+
+
+class TrialSettingView(ConsoleView):
+    capability = "manage_plans"
+
+    def patch(self, request):
+        try:
+            config = services.set_trial_days(request.user, request.data.get("trial_duration_days"))
+        except (ValueError, TypeError) as exc:
+            return _bad(exc if isinstance(exc, ValueError) else ValueError("Enter a number of days."))
+        return Response({"trial_duration_days": config.trial_duration_days})
+
+
+# ── phase 2: people across workspaces ─────────────────────────────────
+
+def _user_row(u):
+    return {
+        **_person(u), "phone": u.phone, "is_active": u.is_active, "last_login": _iso(u.last_login),
+        "date_joined": _iso(u.date_joined), "platform_role": u.platform_role,
+        "workspaces": [{"id": str(m.tenant_id), "name": m.tenant.name, "role": m.role,
+                        "role_label": m.get_role_display(), "status": m.status,
+                        "workspace_status": m.tenant.status}
+                       for m in u.memberships.all() if m.tenant.schema_name != "public"],
+    }
+
+
+class UserSearchView(ConsoleView):
+    capability = "view_users"
+
+    def get(self, request):
+        from django.db.models import Prefetch
+        from apps.accounts.models import Membership
+        qs = User.objects.prefetch_related(
+            Prefetch("memberships", queryset=Membership.all_objects.select_related("tenant"))).order_by("-date_joined")
+        q = (request.query_params.get("search") or "").strip()
+        if q:
+            qs = qs.filter(Q(email__icontains=q) | Q(first_name__icontains=q) | Q(last_name__icontains=q)
+                           | Q(phone__icontains=q) | Q(memberships__tenant__name__icontains=q)).distinct()
+        state = request.query_params.get("state")
+        if state == "active":
+            qs = qs.filter(is_active=True)
+        elif state == "inactive":
+            qs = qs.filter(is_active=False)
+        paginator = StandardPageNumberPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        return paginator.get_paginated_response([_user_row(u) for u in page])
+
+
+class UserActionView(ConsoleView):
+    capability = "manage_users"
+
+    def post(self, request, pk, action):
+        user = get_object_or_404(User, pk=pk)
+        try:
+            if action == "deactivate":
+                services.set_user_active(request.user, user, False, request.data.get("reason", ""))
+            elif action == "reactivate":
+                services.set_user_active(request.user, user, True)
+            elif action == "reset-link":
+                link, delivery = services.password_reset_link(request.user, user)
+                return Response({"link": link, "emailed": delivery not in (None, False, "email-failed", "email-noop")})
+            else:
+                return Response({"detail": "Unknown action."}, status=status.HTTP_404_NOT_FOUND)
+        except ValueError as exc:
+            return _bad(exc)
+        return Response({"ok": True})
+
+
+# ── phase 2: console team & invites ───────────────────────────────────
+
+def _invite_row(i):
+    return {"id": str(i.id), "email": i.email, "name": i.name, "role": i.role,
+            "role_label": dict(User.PLATFORM_ROLES).get(i.role, i.role),
+            "invited_by": _person(i.invited_by), "created_at": _iso(i.created_at),
+            "expires_at": _iso(i.expires_at), "is_open": i.is_open}
+
+
+def _invite_response(invite, token, code, delivery):
+    from apps.console.team import invite_link
+    return {**_invite_row(invite), "link": invite_link(token), "code": code,
+            "emailed": delivery not in (None, False, "email-failed", "email-noop")}
+
+
+class TeamView(ConsoleView):
+    capability = "manage_team"
+
+    def get(self, request):
+        from apps.console.models import PlatformInvite
+        members = User.objects.exclude(platform_role="").order_by("first_name", "email")
+        invites = [i for i in PlatformInvite.objects.select_related("invited_by")
+                   .filter(accepted_at__isnull=True, revoked_at__isnull=True) if i.is_open]
+        return Response({
+            "members": [{**_me(m), "is_active": m.is_active, "last_login": _iso(m.last_login),
+                         "is_you": m.pk == request.user.pk} for m in members],
+            "invites": [_invite_row(i) for i in invites],
+            "roles": [{"code": c, "label": l} for c, l in User.PLATFORM_ROLES],
+        })
+
+
+class TeamInviteView(ConsoleView):
+    capability = "manage_team"
+
+    def post(self, request, pk=None, action=None):
+        from apps.console import team
+        from apps.console.models import PlatformInvite
+        try:
+            if pk is None:
+                d = request.data
+                result = team.create_invite(request.user, d.get("email", ""), d.get("role", ""), d.get("name", ""))
+                return Response(_invite_response(*result), status=status.HTTP_201_CREATED)
+            invite = get_object_or_404(PlatformInvite, pk=pk)
+            if action == "revoke":
+                team.revoke_invite(request.user, invite.pk)
+                return Response({"ok": True})
+            if action == "resend":
+                if not invite.is_open and not invite.revoked_at:
+                    raise ValueError("This invitation was already used.")
+                result = team.create_invite(request.user, invite.email, invite.role, invite.name)
+                return Response(_invite_response(*result))
+            return Response({"detail": "Unknown action."}, status=status.HTTP_404_NOT_FOUND)
+        except ValueError as exc:
+            return _bad(exc)
+
+
+class TeamMemberView(ConsoleView):
+    capability = "manage_team"
+
+    def patch(self, request, pk):
+        from apps.console import team
+        try:
+            member = team.change_role(request.user, pk, request.data.get("role", ""))
+        except ValueError as exc:
+            return _bad(exc)
+        return Response(_me(member))
+
+    def delete(self, request, pk):
+        from apps.console import team
+        try:
+            team.remove_member(request.user, pk)
+        except ValueError as exc:
+            return _bad(exc)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class InviteLookupView(APIView):
+    """Public: what an invite is for, from its link token or email + code."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        from apps.console import team
+        d = request.data
+        try:
+            invite = team.find_invite(token=d.get("token", ""), email=d.get("email", ""), code=d.get("code", ""))
+        except ValueError as exc:
+            return _bad(exc)
+        return Response({"email": invite.email, "name": invite.name, "role": invite.role,
+                         "role_label": dict(User.PLATFORM_ROLES).get(invite.role, invite.role),
+                         "invited_by": invite.invited_by.display_name if invite.invited_by else None,
+                         "has_account": User.objects.filter(email__iexact=invite.email).exists(),
+                         "expires_at": _iso(invite.expires_at)})
+
+
+class InviteAcceptView(APIView):
+    """Public: accept an invite and sign straight in to the console."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        from apps.console import team
+        d = request.data
+        try:
+            user = team.accept_invite(token=d.get("token", ""), email=d.get("email", ""), code=d.get("code", ""),
+                                      first_name=d.get("first_name", ""), last_name=d.get("last_name", ""),
+                                      password=d.get("password") or "")
+        except ValueError as exc:
+            return _bad(exc)
+        refresh = RefreshToken.for_user(user)
+        refresh["scope"] = "console"
+        user.last_login = timezone.now()
+        user.save(update_fields=["last_login"])
+        return Response({"access": str(refresh.access_token), "refresh": str(refresh), "user": _me(user)},
+                        status=status.HTTP_201_CREATED)
