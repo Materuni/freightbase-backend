@@ -14,6 +14,17 @@ _SITE_DOMAIN = BASE_DOMAIN[4:] if BASE_DOMAIN.startswith("api.") else BASE_DOMAI
 _LOCAL_SITE = _SITE_DOMAIN in ("localhost", "127.0.0.1")
 APP_SITE_URL = config("APP_SITE_URL", default="http://localhost:3000" if _LOCAL_SITE else f"https://{_SITE_DOMAIN}")
 CONSOLE_URL = config("CONSOLE_URL", default="http://console.localhost:3000" if _LOCAL_SITE else f"https://console.{_SITE_DOMAIN}")
+
+# Online subscription payments (apps.integrations.payments). Empty = off:
+# workspaces see bank-transfer instructions and Finance records payments in
+# the console. "sandbox" = fake provider for development and testing.
+PAYMENT_PROVIDER = config("PAYMENT_PROVIDER", default="")
+PAYMENT_WEBHOOK_SECRET = config("PAYMENT_WEBHOOK_SECRET", default="")
+# Days a lapsed paid subscription stays "past due" (full access, warnings)
+# before it becomes "limited".
+PAYMENT_GRACE_DAYS = config("PAYMENT_GRACE_DAYS", default=7, cast=int)
+# The sandbox lets anyone mark a test checkout paid: only ever on dev boxes.
+PAYMENT_ALLOW_SANDBOX = config("PAYMENT_ALLOW_SANDBOX", default=DEBUG, cast=bool)
 # Leading-dot entries match every subdomain (Django host-matching), so each
 # tenant's <schema>.<BASE_DOMAIN> is accepted.
 ALLOWED_HOSTS = [h.strip() for h in config("ALLOWED_HOSTS", default="localhost,127.0.0.1").split(",") if h.strip()]
@@ -98,6 +109,14 @@ CELERY_BEAT_SCHEDULE = {
     "expire-ended-trials": {
         "task": "apps.billing.tasks.trial_expiry.expire_ended_trials",
         "schedule": crontab(hour=2, minute=0),
+    },
+    "reconcile-pending-checkouts": {
+        "task": "apps.billing.tasks.payments.reconcile_pending_checkouts",
+        "schedule": crontab(minute="*/10"),
+    },
+    "sweep-subscriptions": {
+        "task": "apps.billing.tasks.payments.sweep_subscriptions",
+        "schedule": crontab(hour=2, minute=30),
     },
     "notify-trials-expiring-soon": {
         "task": "apps.billing.tasks.trial_expiry.notify_trials_expiring_soon",

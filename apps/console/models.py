@@ -42,7 +42,6 @@ class PlatformPayment(TimeStampedModel):
         ("cash", "Cash"),
         ("other", "Other"),
     ]
-    PROVIDERS = [("manual", "Recorded by hand")]
     STATUSES = [("confirmed", "Confirmed"), ("void", "Voided")]
 
     tenant = models.ForeignKey("tenants.Tenant", on_delete=models.PROTECT, related_name="platform_payments")
@@ -54,7 +53,8 @@ class PlatformPayment(TimeStampedModel):
     months = models.PositiveSmallIntegerField(default=1, help_text="Subscription months this payment covers")
     period_start = models.DateField(null=True, blank=True)
     period_end = models.DateField(null=True, blank=True)
-    provider = models.CharField(max_length=30, choices=PROVIDERS, default="manual")
+    provider = models.CharField(max_length=30, default="manual",
+                                help_text="manual, or the online provider's name (apps.integrations.payments)")
     provider_reference = models.CharField(max_length=120, blank=True)
     status = models.CharField(max_length=10, choices=STATUSES, default="confirmed")
     notes = models.TextField(blank=True)

@@ -312,12 +312,18 @@ class WorkspaceActionView(ConsoleView):
 
 # ── payments, plans, activity ──────────────────────────────────────────
 
+def _provider_label(name):
+    from apps.integrations.payments import provider_label
+    return provider_label(name)
+
+
 def _payment_row(p):
     return {"id": str(p.id), "tenant": str(p.tenant_id), "tenant_name": getattr(p.tenant, "name", None),
             "amount": str(p.amount), "currency": p.currency, "method": p.method,
             "method_label": p.get_method_display(), "reference": p.reference, "paid_on": _iso(p.paid_on),
             "months": p.months, "period_start": _iso(p.period_start), "period_end": _iso(p.period_end),
-            "provider": p.provider, "status": p.status, "notes": p.notes,
+            "provider": p.provider, "provider_label": _provider_label(p.provider), "provider_reference": p.provider_reference,
+            "checkout": str(p.checkout.id) if hasattr(p, "checkout") else None, "status": p.status, "notes": p.notes,
             "recorded_by": _person(p.recorded_by), "created_at": _iso(p.created_at)}
 
 
@@ -332,10 +338,15 @@ class PaymentListView(ConsoleView):
     capability = "view_payments"
 
     def get(self, request):
-        qs = PlatformPayment.objects.select_related("tenant", "recorded_by")
+        qs = PlatformPayment.objects.select_related("tenant", "recorded_by", "checkout")
         q = (request.query_params.get("search") or "").strip()
         if q:
-            qs = qs.filter(Q(tenant__name__icontains=q) | Q(reference__icontains=q))
+            qs = qs.filter(Q(tenant__name__icontains=q) | Q(reference__icontains=q) | Q(provider_reference__icontains=q))
+        source = request.query_params.get("source")
+        if source == "manual":
+            qs = qs.filter(provider="manual")
+        elif source == "online":
+            qs = qs.exclude(provider="manual")
         paginator = StandardPageNumberPagination()
         page = paginator.paginate_queryset(qs, request, view=self)
         return paginator.get_paginated_response([_payment_row(p) for p in page])
@@ -394,9 +405,15 @@ class PlanManageView(ConsoleView):
         from apps.billing.models import PlatformConfiguration
         features = list(Entitlement.objects.all().order_by("name"))
         plans = Plan.all_objects.exclude(status="deleted").order_by("sort_order", "monthly_price")
+        from django.conf import settings
+        from apps.integrations.payments import online_payments_enabled
+        config = PlatformConfiguration.get_solo()
         return Response({
             "plans": [_plan_row(p, True, _plan_features(p, features)) for p in plans],
-            "trial_duration_days": PlatformConfiguration.get_solo().trial_duration_days,
+            "trial_duration_days": config.trial_duration_days,
+            "bank_instructions": config.bank_instructions,
+            "online_payments": online_payments_enabled(),
+            "payment_provider": _provider_label(settings.PAYMENT_PROVIDER) if online_payments_enabled() else "",
         })
 
     def post(self, request):
@@ -614,3 +631,91 @@ class InviteAcceptView(APIView):
         user.save(update_fields=["last_login"])
         return Response({"access": str(refresh.access_token), "refresh": str(refresh), "user": _me(user)},
                         status=status.HTTP_201_CREATED)
+
+
+
+class PaymentSettingsView(ConsoleView):
+    """How workspaces pay by bank: the text on their Billing page."""
+    capability = "manage_plans"
+
+    def patch(self, request):
+        from apps.billing.models import PlatformConfiguration
+        text = (request.data.get("bank_instructions") or "").strip()[:2000]
+        config = PlatformConfiguration.get_solo()
+        config.bank_instructions = text
+        config.save(update_fields=["bank_instructions", "updated_at"])
+        services.log(request.user, "bank_instructions", "Bank payment instructions updated")
+        return Response({"bank_instructions": config.bank_instructions})
+
+
+# ── online checkouts (audit) ──────────────────────────────────────────
+
+def _checkout_row(c):
+    return {"id": str(c.id), "tenant": str(c.tenant_id), "tenant_name": c.tenant.name,
+            "plan": c.plan.name, "months": c.months, "amount": str(c.amount), "currency": c.currency,
+            "provider": c.provider, "provider_label": _provider_label(c.provider),
+            "provider_reference": c.provider_reference, "status": c.status, "method": c.method,
+            "failure_reason": c.failure_reason, "started_by": _person(c.started_by),
+            "created_at": _iso(c.created_at), "paid_at": _iso(c.paid_at), "expires_at": _iso(c.expires_at),
+            "last_checked_at": _iso(c.last_checked_at), "checks": c.checks,
+            "payment": str(c.payment_id) if c.payment_id else None}
+
+
+def _event_row(e):
+    return {"id": str(e.id), "source": e.source, "event_type": e.event_type, "verified": e.verified,
+            "provider_reference": e.provider_reference, "outcome": e.outcome, "error": e.error,
+            "payload": e.payload, "headers": e.headers, "created_at": _iso(e.created_at)}
+
+
+class CheckoutListView(ConsoleView):
+    capability = "view_payments"
+
+    def get(self, request):
+        from apps.billing.models import Checkout
+        qs = Checkout.objects.select_related("tenant", "plan", "started_by")
+        st = request.query_params.get("status")
+        if st:
+            qs = qs.filter(status=st)
+        q = (request.query_params.get("search") or "").strip()
+        if q:
+            qs = qs.filter(Q(tenant__name__icontains=q) | Q(provider_reference__icontains=q))
+        paginator = StandardPageNumberPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        return paginator.get_paginated_response([_checkout_row(c) for c in page])
+
+
+class CheckoutDetailView(ConsoleView):
+    capability = "view_payments"
+
+    def get(self, request, pk):
+        from apps.billing.models import Checkout, PaymentEvent
+        c = get_object_or_404(Checkout.objects.select_related("tenant", "plan", "started_by"), pk=pk)
+        events = PaymentEvent.objects.filter(Q(checkout=c) | Q(provider=c.provider, provider_reference=c.provider_reference)
+                                             if c.provider_reference else Q(checkout=c)).order_by("created_at")
+        return Response({**_checkout_row(c), "events": [_event_row(e) for e in events]})
+
+    def post(self, request, pk):
+        """Ask the provider now (Finance)."""
+        from apps.billing.models import Checkout
+        from apps.billing.services.payments import check_checkout
+        requires("record_payment")(request.user)
+        c = get_object_or_404(Checkout, pk=pk)
+        c = check_checkout(c, late_ok=True)
+        services.log(request.user, "checkout_checked", f"Asked the provider about checkout {c.provider_reference}",
+                     c.tenant, checkout=str(c.id), status=c.status)
+        return Response({"status": c.status})
+
+
+class WebhookLogView(ConsoleView):
+    """Every provider message, including rejected and unmatched ones."""
+    capability = "view_payments"
+
+    def get(self, request):
+        from apps.billing.models import PaymentEvent
+        qs = PaymentEvent.objects.filter(source="webhook")
+        outcome = request.query_params.get("outcome")
+        if outcome:
+            qs = qs.filter(outcome=outcome)
+        paginator = StandardPageNumberPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        return paginator.get_paginated_response([_event_row(e) for e in page])

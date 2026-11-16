@@ -8,6 +8,8 @@ class PlatformConfiguration(TimeStampedModel):
     platform-wide defaults."""
 
     trial_duration_days = models.PositiveSmallIntegerField(default=14)
+    bank_instructions = models.TextField(
+        blank=True, help_text="Shown on workspaces' Billing page: how to pay by bank transfer / mobile money")
 
     class Meta:
         verbose_name = "Platform configuration"

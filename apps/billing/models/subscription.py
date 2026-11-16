@@ -35,6 +35,10 @@ class Subscription(TimeStampedModel):
     payment_method = models.CharField(max_length=20, choices=PAYMENT_METHOD_CHOICES, default="none")
     last_payment_at = models.DateTimeField(null=True, blank=True)
     last_payment_reference = models.CharField(max_length=100, blank=True)
+    # A cheaper plan paid for in advance starts when the current paid period
+    # ends, so nobody loses features they already paid for.
+    next_plan = models.ForeignKey(Plan, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    next_plan_at = models.DateTimeField(null=True, blank=True)
 
     @property
     def is_paid(self) -> bool:
