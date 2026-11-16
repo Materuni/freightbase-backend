@@ -17,3 +17,6 @@ _to_delete/
 # local dev (start_dev.sh)
 logs/
 dumps/
+
+# private notes (e.g. COMMANDS.local.md)
+*.local.md
