@@ -93,7 +93,7 @@ def _checkout_row(c):
         "id": str(c.id), "plan": {"code": c.plan.code, "name": c.plan.name}, "months": c.months,
         "amount": str(c.amount), "currency": c.currency, "status": c.status, "redirect_url": c.redirect_url,
         "instructions": c.instructions, "failure_reason": c.failure_reason, "provider": c.provider,
-        "provider_reference": c.provider_reference, "created_at": c.created_at, "paid_at": c.paid_at,
+        "provider_reference": c.provider_reference, "phone": c.phone, "created_at": c.created_at, "paid_at": c.paid_at,
         "paid_until": c.payment.period_end if c.payment_id else None,
     }
 
@@ -115,7 +115,8 @@ class CheckoutsView(APIView):
             return Response({"detail": "Only owners/admins can pay for the workspace."}, status=status.HTTP_403_FORBIDDEN)
         d = request.data
         try:
-            checkout = start_checkout(request.user, request.tenant, d.get("plan_code") or "", d.get("months"), d.get("phone") or "")
+            checkout = start_checkout(request.user, request.tenant, d.get("plan_code") or "", d.get("months"),
+                                      d.get("phone") or "", d.get("network") or "")
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(_checkout_row(checkout), status=status.HTTP_201_CREATED)

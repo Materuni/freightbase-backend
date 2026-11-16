@@ -38,8 +38,13 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         from apps.billing.services.payments import CHECKOUT_MONTHS
         from apps.integrations.payments import online_payments_enabled, provider_label
         from django.conf import settings
+        from apps.integrations.payments import get_provider
         online = online_payments_enabled()
+        provider = get_provider() if online else None
         return {
+            "flow": provider.flow if provider else "",
+            "needs_phone": provider.needs_phone if provider else False,
+            "networks": provider.networks if provider else [],
             "online": online,
             "provider": settings.PAYMENT_PROVIDER if online else "",
             "provider_label": provider_label(settings.PAYMENT_PROVIDER) if online else "",

@@ -26,12 +26,18 @@ def sign(body: bytes) -> str:
 class SandboxProvider(PaymentProvider):
     name = "sandbox"
     label = "Sandbox (test payments)"
+    flow = "push"
+    needs_phone = True
+    networks = ["M-Pesa", "Mixx by Yas", "Airtel Money", "HaloPesa", "AzamPesa"]
 
     def start_checkout(self, checkout) -> CheckoutStart:
+        # Like a real mobile-money push: nothing to open, the payer approves
+        # on their phone. Here the Billing page shows Approve / Decline
+        # buttons that play the phone (sandbox_complete).
         ref = f"SBX-{secrets.token_hex(6).upper()}"
-        url = f"{checkout.return_base}/billing/sandbox-checkout?ref={ref}&checkout={checkout.pk}"
-        return CheckoutStart(provider_reference=ref, redirect_url=url,
-                             instructions="Test payment: no money moves.", raw={"ref": ref})
+        return CheckoutStart(provider_reference=ref,
+                             instructions=f"Approve the payment prompt sent to {checkout.phone} (test: no money moves).",
+                             raw={"ref": ref})
 
     def fetch_status(self, checkout) -> ProviderStatus:
         outcome = (checkout.provider_data or {}).get("sandbox_outcome", "pending")

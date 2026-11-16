@@ -166,7 +166,19 @@ def apply_payment(tenant, *, amount, currency="TZS", method="bank_transfer", mon
 
 # ── online checkout ──────────────────────────────────────────────────
 
-def start_checkout(user, tenant, plan_code: str, months, phone: str = "") -> Checkout:
+def normalize_phone(raw: str) -> str:
+    """07XX XXX XXX / +255 7XX... / 2557XX... -> 2557XXXXXXXX (Tanzania)."""
+    digits = "".join(ch for ch in (raw or "") if ch.isdigit())
+    if digits.startswith("0") and len(digits) == 10:
+        digits = "255" + digits[1:]
+    elif len(digits) == 9:
+        digits = "255" + digits
+    if not (digits.startswith("255") and len(digits) == 12 and digits[3] in "67"):
+        raise ValueError("Enter the mobile money number, e.g. 0712 345 678.")
+    return digits
+
+
+def start_checkout(user, tenant, plan_code: str, months, phone: str = "", network: str = "") -> Checkout:
     from apps.integrations.payments import get_provider, online_payments_enabled
 
     if not online_payments_enabled():
@@ -183,9 +195,14 @@ def start_checkout(user, tenant, plan_code: str, months, phone: str = "") -> Che
     if not Subscription.objects.filter(tenant=tenant).exists():
         raise ValueError("This workspace has no subscription yet.")
     provider = get_provider()
+    if provider.needs_phone:
+        phone = normalize_phone(phone)
+    if provider.networks and network not in provider.networks:
+        raise ValueError("Choose the mobile money network.")
     checkout = Checkout.objects.create(
         tenant=tenant, plan=plan, months=months, amount=plan.monthly_price * months, currency=plan.currency,
         provider=provider.name, phone=(phone or "").strip()[:20], return_base=workspace_url(tenant),
+        provider_data={"network": network} if network else {},
         started_by=user, expires_at=timezone.now() + timedelta(hours=CHECKOUT_HOURS),
     )
     try:

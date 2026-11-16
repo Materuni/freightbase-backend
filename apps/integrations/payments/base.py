@@ -42,6 +42,12 @@ class WebhookResult:
 class PaymentProvider:
     name = "base"
     label = "Base"
+    # "push": the payer stays on our Billing page and approves a PIN prompt
+    # on their phone (AzamPay MNO checkout, Selcom wallet-payment).
+    # "redirect": the payer goes to the provider's hosted page (cards, QR).
+    flow = "push"
+    needs_phone = True
+    networks: list[str] = []
 
     def start_checkout(self, checkout) -> CheckoutStart:
         raise NotImplementedError

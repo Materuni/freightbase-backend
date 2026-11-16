@@ -54,9 +54,9 @@ def webhook(body: dict, signature=None):
 
 def test_checkout_paid_via_webhook_credits_once_and_switches_plan():
     tenant, growth = workspace(), plan("growth", "150000")
-    c = payments.start_checkout(owner(), tenant, "growth", 3)
+    c = payments.start_checkout(owner(), tenant, "growth", 3, "0712 345 678", "M-Pesa")
     assert c.status == "pending" and c.amount == Decimal("450000") and c.provider_reference.startswith("SBX-")
-    assert "/billing/sandbox-checkout?ref=" in c.redirect_url
+    assert c.redirect_url == "" and c.phone == "255712345678" and "255712345678" in c.instructions
 
     # A webhook alone credits nothing: the provider's status says still pending.
     assert webhook({"event": "payment.updated", "reference": c.provider_reference}).status_code == 200
@@ -79,7 +79,7 @@ def test_checkout_paid_via_webhook_credits_once_and_switches_plan():
 
 def test_unsigned_webhook_is_stored_and_rejected():
     tenant = workspace()
-    c = payments.start_checkout(owner(), tenant, "starter", 1)
+    c = payments.start_checkout(owner(), tenant, "starter", 1, "0754000111", "Airtel Money")
     c.provider_data = {"sandbox_outcome": "paid"}
     c.save()
     r = webhook({"event": "payment.updated", "reference": c.provider_reference}, signature="forged")
@@ -92,12 +92,12 @@ def test_unsigned_webhook_is_stored_and_rejected():
 
 def test_failed_and_expired_checkouts():
     tenant = workspace()
-    c = payments.start_checkout(owner(), tenant, "starter", 1)
+    c = payments.start_checkout(owner(), tenant, "starter", 1, "0754000111", "Airtel Money")
     payments.sandbox_complete(c.provider_reference, "failed")
     c.refresh_from_db()
     assert c.status == "failed" and "declined" in c.failure_reason
 
-    old = payments.start_checkout(owner(), tenant, "starter", 1)
+    old = payments.start_checkout(owner(), tenant, "starter", 1, "0754000111", "Airtel Money")
     Checkout.objects.filter(pk=old.pk).update(expires_at=timezone.now() - timedelta(minutes=1),
                                               created_at=timezone.now() - timedelta(days=2))
     assert payments.reconcile_pending_checkouts() == 1
@@ -107,7 +107,7 @@ def test_failed_and_expired_checkouts():
 
 def test_late_payment_on_expired_checkout_is_still_credited():
     tenant = workspace()
-    c = payments.start_checkout(owner(), tenant, "starter", 1)
+    c = payments.start_checkout(owner(), tenant, "starter", 1, "0754000111", "Airtel Money")
     Checkout.objects.filter(pk=c.pk).update(status="expired")
     payments.sandbox_complete(c.provider_reference, "paid")
     c.refresh_from_db()
@@ -118,7 +118,7 @@ def test_late_payment_on_expired_checkout_is_still_credited():
 def test_amount_mismatch_is_not_credited():
     from apps.integrations.payments import ProviderStatus
     tenant = workspace()
-    c = payments.start_checkout(owner(), tenant, "starter", 1)
+    c = payments.start_checkout(owner(), tenant, "starter", 1, "0754000111", "Airtel Money")
     assert payments.confirm_checkout(c.pk, ProviderStatus("paid", amount=Decimal("100"), currency="TZS")) == "amount_mismatch"
     c.refresh_from_db()
     assert c.status == "pending" and not PlatformPayment.objects.filter(tenant=tenant).exists()
@@ -127,7 +127,7 @@ def test_amount_mismatch_is_not_credited():
 def test_online_payments_off_means_no_checkout(settings):
     settings.PAYMENT_PROVIDER = ""
     with pytest.raises(ValueError):
-        payments.start_checkout(owner(), workspace(), "starter", 1)
+        payments.start_checkout(owner(), workspace(), "starter", 1, "0754000111", "Airtel Money")
     assert payments.sandbox_complete("SBX-X", "paid")[0] == 404
 
 
@@ -164,3 +164,32 @@ def test_manual_and_online_share_the_ledger_and_duplicate_provider_refs_fail():
     finance = owner()
     payments.apply_payment(tenant, amount="50000", actor=finance, reference="CRDB-1")
     assert set(PlatformPayment.objects.filter(tenant=tenant).values_list("provider", flat=True)) == {"sandbox", "manual"}
+
+
+def test_phone_and_network_are_required_for_mobile_money():
+    tenant = workspace()
+    with pytest.raises(ValueError):
+        payments.start_checkout(owner(), tenant, "starter", 1, "12345", "M-Pesa")
+    with pytest.raises(ValueError):
+        payments.start_checkout(owner(), tenant, "starter", 1, "0712345678", "")
+    assert payments.normalize_phone("+255 712 345 678") == "255712345678"
+
+
+def test_limited_workspace_is_read_only_except_billing_and_sign_in():
+    from django.test import RequestFactory
+    from apps.billing.middleware import LimitedSubscriptionMiddleware
+    tenant = workspace("limited")
+    mw = LimitedSubscriptionMiddleware(lambda r: __import__("django.http").http.HttpResponse("ok"))
+
+    def call(method, path):
+        req = getattr(RequestFactory(), method)(path)
+        req.tenant = tenant
+        return mw(req).status_code
+
+    assert call("post", "/api/v1/clearance/files/") == 402
+    assert call("patch", "/api/v1/trips/1/") == 402
+    assert call("get", "/api/v1/clearance/files/") == 200
+    assert call("post", "/api/v1/billing/checkouts/") == 200
+    assert call("post", "/api/v1/auth/login/") == 200
+    Subscription.objects.filter(tenant=tenant).update(status="past_due")
+    assert call("post", "/api/v1/clearance/files/") == 200
