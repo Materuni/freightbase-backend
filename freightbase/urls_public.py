@@ -16,5 +16,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/auth/", include("apps.accounts.urls_public")),
     path("api/v1/", include("apps.billing.urls_public")),
+    # Platform console API: only on the apex/public host, never on a workspace.
+    path("api/v1/console/", include("apps.console.urls")),
     *schema_view_patterns,
 ]

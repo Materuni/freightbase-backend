@@ -9,6 +9,15 @@ class User(AbstractUser, UUIDModel):
     phone = models.CharField(max_length=20, blank=True)
     phone_verified_at = models.DateTimeField(null=True, blank=True)
     is_platform_admin = models.BooleanField(default=False)
+    # Access to the Platform console (console.<domain>) and what it may do
+    # there. Blank: no console access. Separate from workspace membership.
+    PLATFORM_ROLES = [
+        ("founder", "Founder"),
+        ("finance", "Finance"),
+        ("sales", "Sales"),
+        ("support", "Support"),
+    ]
+    platform_role = models.CharField(max_length=20, choices=PLATFORM_ROLES, blank=True, default="")
 
     class Meta(AbstractUser.Meta):
         constraints = [

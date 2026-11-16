@@ -15,6 +15,7 @@ RESERVED = {
     "www", "api", "admin", "app", "mail", "smtp", "imap", "pop", "ftp",
     "static", "media", "public", "status", "docs", "portal", "support",
     "billing", "help", "blog", "cdn", "assets",
+    "console",  # the Platform console (console.<domain>)
 }
 
 _VALID = re.compile(r"^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])?$")

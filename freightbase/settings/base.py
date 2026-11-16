@@ -38,6 +38,8 @@ SHARED_APPS = [
     "apps.accounts",
     "apps.billing",
     "apps.analytics",
+    # The founders' Platform console (console.<domain>): public schema only.
+    "apps.console",
 ]
 
 # Domain apps are ported into here in Phase 2 (transportation, clearance,
@@ -134,6 +136,8 @@ SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
     "ROTATE_REFRESH_TOKENS": True,
+    # Sign-in records last_login: the console's "last active" per workspace.
+    "UPDATE_LAST_LOGIN": True,
 }
 
 # ── Integrations (SHARED — no tenant models) ───────────────────────────────

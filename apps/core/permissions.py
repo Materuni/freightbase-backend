@@ -36,12 +36,20 @@ class IsTenantMember(BasePermission):
     def has_permission(self, request, view):
         if not (request.user and request.user.is_authenticated):
             return False
+        # A Platform console session opens only the console, never a workspace.
+        token = getattr(request, "auth", None)
+        if token is not None and hasattr(token, "get") and token.get("scope") == "console":
+            return False
         tenant = getattr(request, "tenant", None)
         if not tenant or connection.schema_name == get_public_schema_name():
             return False
         if tenant.schema_status != "ready":
             from apps.core.exceptions import WorkspaceNotReady
             raise WorkspaceNotReady(schema_status=tenant.schema_status)
+        if tenant.status != "active":
+            # Suspended from the Platform console: the workspace is closed to its members.
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("This workspace is suspended. Contact Shehena support to reactivate it.")
         if getattr(request.user, "is_platform_admin", False):
             return True
         from apps.accounts.models import Membership

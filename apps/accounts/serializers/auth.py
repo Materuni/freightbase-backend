@@ -20,6 +20,8 @@ class LoginSerializer(TokenObtainPairSerializer):
         membership = Membership.objects.filter(user=self.user, tenant=tenant, status="active").first()
         if membership is None:
             raise serializers.ValidationError("You do not have access to this workspace.")
+        if tenant.status != "active":
+            raise serializers.ValidationError("This workspace is suspended. Contact Shehena support to reactivate it.")
         refresh = self.get_token(self.user)
         refresh["is_platform_admin"] = self.user.is_platform_admin
         return {
