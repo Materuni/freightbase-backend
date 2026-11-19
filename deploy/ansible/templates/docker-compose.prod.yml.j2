@@ -1,4 +1,6 @@
-# Rendered by Ansible — do not edit on the server, changes will be overwritten.
+# Rendered by Ansible for the "{{ target_env }}" environment — do not edit on
+# the server, changes will be overwritten.
+{% set r = env_cfg.router %}
 services:
   web:
     image: ${IMAGE}
@@ -6,10 +8,11 @@ services:
     env_file: .env
     environment:
       - RUN_MIGRATIONS=true
-    # Loopback only (8003 — 3000/8000/8001/3002/8002 taken by other apps) —
-    # public traffic comes through Traefik on the proxy network.
+    command: gunicorn freightbase.wsgi:application --bind 0.0.0.0:8000 --workers {{ env_cfg.gunicorn_workers }} --timeout 180
+    # Loopback only (production 8003, test 8013) — public traffic comes
+    # through Traefik on the proxy network.
     ports:
-      - "127.0.0.1:8003:8000"
+      - "127.0.0.1:{{ env_cfg.host_port }}:8000"
     volumes:
       - media_data:/app/media
     networks:
@@ -17,22 +20,30 @@ services:
       - proxy
     labels:
       - traefik.enable=true
+      # Docker network for Traefik to reach this container on: it sits on two.
+      - traefik.docker.network=proxy
       # Multi-tenant: one router answers the apex API host AND every tenant
       # subdomain. TLS is a wildcard cert via DNS-01 (resolver "cloudflare",
       # configured in /opt/traefik) because HTTP-01 can't issue wildcards.
-      # legacy_api_domain keeps the pre-cutover domain answering during the
-      # shehena.co.tz transition (2026-08-24). Remove once traffic is gone.
-      - traefik.http.routers.freightbase-api.rule=Host(`{{ app_domain }}`) || HostRegexp(`^[a-z0-9-]+\.{{ app_domain | replace('.', '\\.') }}$`) || Host(`{{ legacy_api_domain }}`) || HostRegexp(`^[a-z0-9-]+\.{{ legacy_api_domain | replace('.', '\\.') }}$`)
-      # Higher than the frontend router: its wildcard (*.shehena...) would also
-      # match api.shehena..., so the API must win explicitly, not by rule length.
-      - traefik.http.routers.freightbase-api.priority=20
-      - traefik.http.routers.freightbase-api.entrypoints=websecure
-      - traefik.http.routers.freightbase-api.tls.certresolver=cloudflare
-      - traefik.http.routers.freightbase-api.tls.domains[0].main={{ app_domain }}
-      - traefik.http.routers.freightbase-api.tls.domains[0].sans=*.{{ app_domain }}
-      - traefik.http.routers.freightbase-api.tls.domains[1].main={{ legacy_api_domain }}
-      - traefik.http.routers.freightbase-api.tls.domains[1].sans=*.{{ legacy_api_domain }}
-      - traefik.http.services.freightbase-api.loadbalancer.server.port=8000
+{% if env_cfg.legacy_domain %}
+      - traefik.http.routers.{{ r }}.rule=Host(`{{ app_domain }}`) || HostRegexp(`^[a-z0-9-]+\.{{ app_domain | replace('.', '\\.') }}$`) || Host(`{{ env_cfg.legacy_domain }}`) || HostRegexp(`^[a-z0-9-]+\.{{ env_cfg.legacy_domain | replace('.', '\\.') }}$`)
+{% else %}
+      - traefik.http.routers.{{ r }}.rule=Host(`{{ app_domain }}`) || HostRegexp(`^[a-z0-9-]+\.{{ app_domain | replace('.', '\\.') }}$`)
+{% endif %}
+      # Above every frontend router (10, test frontend 30): the production
+      # frontend's *.shehena.co.tz pattern also matches api.shehena.co.tz and
+      # testapi.shehena.co.tz, which must always reach a backend.
+      - traefik.http.routers.{{ r }}.priority=40
+      - traefik.http.routers.{{ r }}.entrypoints=websecure
+      - traefik.http.routers.{{ r }}.tls.certresolver=cloudflare
+      - traefik.http.routers.{{ r }}.tls.domains[0].main={{ app_domain }}
+      - traefik.http.routers.{{ r }}.tls.domains[0].sans=*.{{ app_domain }}
+{% if env_cfg.legacy_domain %}
+      - traefik.http.routers.{{ r }}.tls.domains[1].main={{ env_cfg.legacy_domain }}
+      - traefik.http.routers.{{ r }}.tls.domains[1].sans=*.{{ env_cfg.legacy_domain }}
+{% endif %}
+      - traefik.http.routers.{{ r }}.service={{ r }}
+      - traefik.http.services.{{ r }}.loadbalancer.server.port=8000
     depends_on:
       - redis
 
@@ -40,7 +51,7 @@ services:
     image: ${IMAGE}
     restart: unless-stopped
     env_file: .env
-    command: celery -A freightbase worker -l info --concurrency=2
+    command: celery -A freightbase worker -l info --concurrency={{ env_cfg.celery_concurrency }}
     volumes:
       - media_data:/app/media
     networks:
@@ -60,6 +71,8 @@ services:
     depends_on:
       - redis
 
+  # Each environment has its own redis on its own compose network: REDIS_URL
+  # (redis://redis:6379/0) resolves to this project's instance only.
   redis:
     image: redis:7-alpine
     restart: unless-stopped

@@ -1,27 +1,67 @@
 ---
-# Deploys freightbase-backend to the shared droplet.
+# Deploys freightbase-backend to the shared droplet, as one of two
+# environments that run side by side on the same box:
+#
+#   production  api.shehena.co.tz      /opt/freightbase-backend       :8003
+#               (deployed from the `production` branch)
+#   test        testapi.shehena.co.tz  /opt/freightbase-backend-test  :8013
+#               (deployed from `master`)
+#
+# Each environment is its own compose project (own redis, celery, beat and
+# media volume) with its own database, named in its env file. Nothing is
+# shared between them except the droplet's Traefik proxy.
 #
 # The droplet's Traefik proxy and "proxy" docker network are managed by
-# chatbot_platform's playbook. Freightbase is multi-tenant by SUBDOMAIN, so its
-# Traefik router matches both the apex API host and every tenant host
-# (<tenant>.<api domain>) and asks for a wildcard certificate via the
-# "cloudflare" DNS-01 certresolver (needs CF_DNS_API_TOKEN in /opt/traefik/.env).
-#
-# This playbook also provisions the app's dedicated PostgreSQL as its own
-# compose project in /opt/freightbase-db, so app redeploys never touch the DB.
-# It's reachable on the proxy network as host 'freightbase-db'.
+# chatbot_platform's playbook. Freightbase is multi-tenant by SUBDOMAIN, so
+# each environment's Traefik router matches its apex API host and every
+# tenant host (<tenant>.<api domain>) and asks for a wildcard certificate via
+# the "cloudflare" DNS-01 certresolver (CF_DNS_API_TOKEN in /opt/traefik/.env).
 #
 # Required extra vars (from the GitHub Actions deploy job):
-#   image, ghcr_user, ghcr_token, env_file_path, domain
+#   target_env (production | test), image, env_file_path
+# Optional: ghcr_user + ghcr_token (registry login; skipped when empty, e.g.
+#   for a manual run on a server that is already logged in)
 
 - name: Deploy freightbase-backend
   hosts: production
   vars:
-    app_dir: /opt/freightbase-backend
-    app_domain: "{{ domain | default('api.shehena.co.tz') }}"
-    legacy_api_domain: api.shehena.kezmak.co.tz
+    environments:
+      production:
+        app_dir: /opt/freightbase-backend
+        app_domain: api.shehena.co.tz
+        host_port: 8003
+        router: freightbase-api
+        # Pre-cutover domain kept answering during the shehena.co.tz
+        # transition (2026-08-24). Remove once traffic is gone.
+        legacy_domain: api.shehena.kezmak.co.tz
+        gunicorn_workers: 3
+        celery_concurrency: 2
+      test:
+        app_dir: /opt/freightbase-backend-test
+        app_domain: testapi.shehena.co.tz
+        host_port: 8013
+        router: freightbase-api-test
+        legacy_domain: ""
+        # Lean: the droplet has 2 GB of RAM shared with every other app.
+        gunicorn_workers: 2
+        celery_concurrency: 1
+    env_cfg: "{{ environments[target_env] }}"
+    app_dir: "{{ env_cfg.app_dir }}"
+    app_domain: "{{ env_cfg.app_domain }}"
 
   tasks:
+    - name: Refuse an unknown target environment
+      ansible.builtin.assert:
+        that: target_env is defined and target_env in environments
+        fail_msg: "target_env must be one of {{ environments.keys() | list }}, got '{{ target_env | default('') }}'"
+
+    # A production env file deployed to test (or the reverse) would point one
+    # environment at the other's database. BASE_DOMAIN is the cheap tell.
+    - name: Refuse an env file written for the other environment
+      ansible.builtin.assert:
+        that: lookup('file', env_file_path) is search('(?m)^BASE_DOMAIN=' ~ (app_domain | regex_escape) ~ '\s*$')
+        fail_msg: "The env file for '{{ target_env }}' must contain BASE_DOMAIN={{ app_domain }} — wrong secret?"
+
     - name: Ensure shared proxy network exists
       ansible.builtin.shell: >
         docker network inspect proxy >/dev/null 2>&1
@@ -29,18 +69,27 @@
       register: proxy_net
       changed_when: "'proxy' not in proxy_net.stdout"
 
-    # ── Dedicated PostgreSQL (own compose project; survives app redeploys) ──
-    # Local database tasks removed 2026-08-24: production moved to Neon
-    # (us-east-1, DB_HOST in the ENV_FILE secret). The old droplet Postgres
-    # container ("freightbase-db") is stopped and kept only as a data
-    # archive — a deploy must not restart it.
-
-    # ── Application ──
     - name: Ensure app directory exists
       ansible.builtin.file:
         path: "{{ app_dir }}"
         state: directory
         mode: "0755"
+
+    - name: Log in to GitHub Container Registry
+      ansible.builtin.command:
+        cmd: docker login ghcr.io -u {{ ghcr_user }} --password-stdin
+        stdin: "{{ ghcr_token }}"
+      changed_when: false
+      when: ghcr_token | default('') | length > 0
+
+    # Pull BEFORE touching anything on the server: if the pull fails, .env
+    # still names the image that is actually running.
+    # Tags are commit SHAs and never move, so an image already on the box
+    # (e.g. test deployed this commit before it was promoted) is reused.
+    - name: Pull the new image
+      ansible.builtin.shell: docker image inspect {{ image }} >/dev/null 2>&1 && echo present || docker pull {{ image }}
+      register: pull_out
+      changed_when: "'present' not in pull_out.stdout"
 
     - name: Write environment file
       ansible.builtin.copy:
@@ -56,18 +105,6 @@
         dest: "{{ app_dir }}/docker-compose.yml"
         mode: "0644"
 
-    - name: Log in to GitHub Container Registry
-      ansible.builtin.command:
-        cmd: docker login ghcr.io -u {{ ghcr_user }} --password-stdin
-        stdin: "{{ ghcr_token }}"
-      changed_when: false
-
-    - name: Pull the new image
-      ansible.builtin.command:
-        cmd: docker compose pull
-        chdir: "{{ app_dir }}"
-      changed_when: true
-
     - name: Start / restart services
       ansible.builtin.command:
         cmd: docker compose up -d --remove-orphans
@@ -79,7 +116,7 @@
     # The Host header maps the request to the public schema's apex domain.
     - name: Wait for backend to answer
       ansible.builtin.uri:
-        url: http://127.0.0.1:8003/health/
+        url: "http://127.0.0.1:{{ env_cfg.host_port }}/health/"
         headers:
           Host: "{{ app_domain }}"
         status_code: [200]

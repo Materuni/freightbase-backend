@@ -1,10 +1,14 @@
 name: CI/CD
 
+# Two environments, one per branch:
+#   master      -> test        https://testapi.shehena.co.tz  (secret ENV_FILE_TEST)
+#   production  -> production  https://api.shehena.co.tz      (secret ENV_FILE_PRODUCTION)
+# Promote to production by merging master into production and pushing.
 on:
   push:
-    branches: [master]
+    branches: [master, production]
   pull_request:
-    branches: [master]
+    branches: [master, production]
 
 env:
   IMAGE: ghcr.io/materuni/freightbase-backend
@@ -58,7 +62,7 @@ jobs:
 
   build:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/production')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -77,17 +81,25 @@ jobs:
         with:
           context: .
           push: true
-          tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ github.sha }}
+          # The image is the same for both environments (all settings come
+          # from the env file at runtime), so promoting a commit that test
+          # already built reuses the cached layers.
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
   deploy:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/production')
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ github.ref == 'refs/heads/production' && 'production' || 'test' }}
+    # One deploy per environment at a time; never cancel one halfway through.
+    concurrency:
+      group: deploy-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
       - name: Install Ansible
@@ -97,13 +109,23 @@ jobs:
           mkdir -p ~/.ssh
           echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-      - name: Write production env file
+      # Both secrets are handed to the shell and the branch picks one. An
+      # expression like `cond && A || B` would silently fall through to the
+      # OTHER environment's secret whenever A is empty.
+      - name: Write env file for this environment
         working-directory: deploy/ansible
         env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
+          ENV_FILE_TEST: ${{ secrets.ENV_FILE_TEST }}
+          ENV_FILE_PRODUCTION: ${{ secrets.ENV_FILE_PRODUCTION }}
         run: |
-          printf '%s' "$ENV_FILE" > prod.env
-          test -s prod.env || { echo "ENV_FILE secret is empty or missing"; exit 1; }
+          case "${{ github.ref_name }}" in
+            production) target=production; content="$ENV_FILE_PRODUCTION"; name=ENV_FILE_PRODUCTION ;;
+            master)     target=test;       content="$ENV_FILE_TEST";       name=ENV_FILE_TEST ;;
+            *) echo "No environment for branch ${{ github.ref_name }}"; exit 1 ;;
+          esac
+          test -n "$content" || { echo "$name secret is empty or missing"; exit 1; }
+          printf '%s' "$content" > deploy.env
+          echo "TARGET_ENV=$target" >> "$GITHUB_ENV"
       - name: Run deploy playbook
         working-directory: deploy/ansible
         env:
@@ -112,8 +134,8 @@ jobs:
           ansible-playbook deploy.yml \
             -i inventory.ini \
             --private-key ~/.ssh/deploy_key \
+            -e target_env="$TARGET_ENV" \
             -e image="${{ env.IMAGE }}:${{ github.sha }}" \
             -e ghcr_user="${{ github.actor }}" \
             -e ghcr_token="${{ secrets.GITHUB_TOKEN }}" \
-            -e env_file_path="$(pwd)/prod.env" \
-            -e domain="${{ vars.DOMAIN || 'api.shehena.co.tz' }}"
+            -e env_file_path="$(pwd)/deploy.env"

@@ -20,3 +20,6 @@ dumps/
 
 # private notes (e.g. COMMANDS.local.md)
 *.local.md
+
+# deploy env files (secrets; mirrored in GitHub secrets ENV_FILE_TEST / ENV_FILE_PRODUCTION)
+deploy/ansible/*.env
